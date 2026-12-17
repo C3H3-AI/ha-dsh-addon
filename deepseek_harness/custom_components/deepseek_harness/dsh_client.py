@@ -18,7 +18,6 @@ import logging
 from typing import Any
 
 import aiohttp
-import async_timeout
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -76,7 +75,7 @@ class DSHClient:
         if session_id:
             payload["session"] = session_id
         try:
-            async with async_timeout.timeout(self._timeout):
+            async with asyncio.timeout(self._timeout):
                 async with session.post(
                     f"{self._base_url}/api/session",
                     json=payload,
@@ -102,21 +101,21 @@ class DSHClient:
         """Return runtime status dict; always includes ``online``."""
         session = await self._get_session()
         try:
-            async with async_timeout.timeout(10):
+            async with asyncio.timeout(10):
                 async with session.get(
                     f"{self._base_url}/api/status", headers=self._headers()
                 ) as resp:
                     if resp.status != 200:
                         return {"online": False, "error": f"status {resp.status}"}
                     return await resp.json()
-        except aiohttp.ClientError:
+        except (aiohttp.ClientError, asyncio.TimeoutError):
             return {"online": False}
 
     async def update_status(self) -> dict[str, Any]:
         """Return DSH update info (current/latest/next, vendor in use)."""
         session = await self._get_session()
         try:
-            async with async_timeout.timeout(20):
+            async with asyncio.timeout(20):
                 async with session.get(
                     f"{self._base_url}/api/update/status",
                     headers=self._headers(),
@@ -135,7 +134,7 @@ class DSHClient:
         """
         session = await self._get_session()
         try:
-            async with async_timeout.timeout(300):
+            async with asyncio.timeout(300):
                 async with session.post(
                     f"{self._base_url}/api/update",
                     json={"channel": channel},
@@ -156,10 +155,10 @@ class DSHClient:
         """Ask the add-on to restart the DSH runtime."""
         session = await self._get_session()
         try:
-            async with async_timeout.timeout(30):
+            async with asyncio.timeout(30):
                 async with session.post(
                     f"{self._base_url}/api/restart", headers=self._headers()
                 ) as resp:
                     return resp.status == 200
-        except aiohttp.ClientError:
+        except (aiohttp.ClientError, asyncio.TimeoutError):
             return False

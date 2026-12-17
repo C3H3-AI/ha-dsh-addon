@@ -23,6 +23,12 @@ echo ""
 # Extract versions from each source
 CONST_PY_VERSION=$(grep -E '^VERSION\s*=' "$ROOT/custom_components/deepseek_harness/const.py" | sed -E 's/.*"([^"]+)".*/\1/')
 MANIFEST_VERSION=$(grep -E '"version"' "$ROOT/custom_components/deepseek_harness/manifest.json" | sed -E 's/.*"([^"]+)".*/\1/')
+# The add-on image ships its own embedded copy of the integration
+# (deepseek_harness/custom_components/deepseek_harness) which run.sh deploys
+# into /config/custom_components on every add-on start. It MUST match the
+# top-level copy, or the deployed integration silently downgrades.
+EMBEDDED_CONST_PY_VERSION=$(grep -E '^VERSION\s*=' "$ROOT/deepseek_harness/custom_components/deepseek_harness/const.py" | sed -E 's/.*"([^"]+)".*/\1/')
+EMBEDDED_MANIFEST_VERSION=$(grep -E '"version"' "$ROOT/deepseek_harness/custom_components/deepseek_harness/manifest.json" | sed -E 's/.*"([^"]+)".*/\1/')
 CONFIG_YAML_VERSION=$(grep -E '^version:' "$ROOT/deepseek_harness/config.yaml" | sed -E 's/.*"([^"]+)".*/\1/')
 DOCKERFILE_VERSION=$(grep -E '^ARG BUILD_VERSION=' "$ROOT/deepseek_harness/Dockerfile" | sed -E 's/.*"([^"]+)".*/\1/')
 
@@ -32,6 +38,8 @@ echo "    Dockerfile:    $DOCKERFILE_VERSION"
 echo "  [integration track]"
 echo "    const.py:      $CONST_PY_VERSION"
 echo "    manifest.json: $MANIFEST_VERSION"
+echo "    embedded const.py:      $EMBEDDED_CONST_PY_VERSION"
+echo "    embedded manifest.json: $EMBEDDED_MANIFEST_VERSION"
 echo ""
 
 # ---- addon track: config.yaml == Dockerfile ----
@@ -48,6 +56,14 @@ if [ "$CONST_PY_VERSION" != "$MANIFEST_VERSION" ]; then
     errors=$((errors + 1))
 else
     echo "  ✓ integration track consistent: $CONST_PY_VERSION"
+fi
+
+# ---- embedded copy must match the top-level integration (run.sh deploys it) ----
+if [ "$EMBEDDED_CONST_PY_VERSION" != "$CONST_PY_VERSION" ] || [ "$EMBEDDED_MANIFEST_VERSION" != "$MANIFEST_VERSION" ]; then
+    echo "  ✗ embedded integration copy is stale: const.py ($EMBEDDED_CONST_PY_VERSION) manifest ($EMBEDDED_MANIFEST_VERSION) != top-level ($CONST_PY_VERSION / $MANIFEST_VERSION)"
+    errors=$((errors + 1))
+else
+    echo "  ✓ embedded integration copy matches top-level: $CONST_PY_VERSION"
 fi
 
 echo ""

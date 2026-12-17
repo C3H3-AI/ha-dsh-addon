@@ -8,9 +8,24 @@
         "data": {
           "host": "Add-on hostname",
           "port": "API port",
-          "timeout": "Chat timeout (seconds)"
+          "timeout": "Chat timeout (seconds)",
+          "api_token": "API token (same as add-on config)"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure DeepSeek Harness",
+        "description": "Change the add-on connection settings.",
+        "data": {
+          "host": "Add-on hostname",
+          "port": "API port",
+          "timeout": "Chat timeout (seconds)",
+          "api_token": "API token (same as add-on config)"
         }
       }
+    },
+    "error": {
+      "cannot_connect": "Unable to connect to the DeepSeek Harness add-on. Check host/port and that the add-on is running.",
+      "invalid_port": "Invalid port; it must be between 1 and 65535."
     }
   },
   "entity": {

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
     CONF_API_TOKEN,
@@ -16,6 +19,39 @@ from .const import (
     DEFAULT_TIMEOUT,
     DOMAIN,
 )
+from .dsh_client import DSHClient
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def _validate_input(
+    hass, user_input: dict
+) -> dict[str, str]:
+    """Try to reach the add-on bridge with the given settings.
+
+    Returns an ``errors`` dict for the config flow (empty when valid).
+    """
+    errors: dict[str, str] = {}
+    host = user_input.get(CONF_HOST, "").strip()
+    if not host:
+        errors[CONF_HOST] = "cannot_connect"
+        return errors
+    port = user_input.get(CONF_PORT, DEFAULT_PORT)
+    if not isinstance(port, int) or not (1 <= port <= 65535):
+        errors[CONF_PORT] = "invalid_port"
+        return errors
+
+    client = DSHClient(
+        f"http://{host}:{port}",
+        session=async_get_clientsession(hass),
+        timeout=10,
+        api_token=user_input.get(CONF_API_TOKEN) or None,
+    )
+    status = await client.status()
+    if not status.get("online"):
+        errors["base"] = "cannot_connect"
+        return errors
+    return errors
 
 
 class DeepseekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -27,10 +63,14 @@ class DeepseekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Handle the initial step."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(
-                title=f"DeepSeek Harness ({user_input[CONF_HOST]})",
-                data=user_input,
-            )
+            errors = await _validate_input(self.hass, user_input)
+            if not errors:
+                await self.async_set_unique_id(DOMAIN)
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(
+                    title=f"DeepSeek Harness ({user_input[CONF_HOST]})",
+                    data=user_input,
+                )
 
         data_schema = vol.Schema(
             {
@@ -49,10 +89,13 @@ class DeepseekConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_update_reconfigure_and_continue(
-                data=user_input,
-                title=f"DeepSeek Harness ({user_input[CONF_HOST]})",
-            )
+            errors = await _validate_input(self.hass, user_input)
+            if not errors:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data=user_input,
+                    title=f"DeepSeek Harness ({user_input[CONF_HOST]})",
+                )
 
         data_schema = vol.Schema(
             {
