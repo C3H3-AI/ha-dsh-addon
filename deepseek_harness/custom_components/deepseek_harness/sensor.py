@@ -54,8 +54,11 @@ class DSHRuntimeSensor(SensorEntity):
         status = await self._client.status()
         self._attr_native_value = "online" if status.get("online") else "offline"
         self._attr_extra_state_attributes = {
-            key: value for key, value in status.items() if key != "online"
+            key: value
+            for key, value in status.items()
+            if key not in ("online", "reachable")
         }
-        # The bridge answered (online true/false) => the entity is available;
-        # the reported value says whether DSH itself is reachable.
-        self._attr_available = "online" in status
+        # ``reachable`` says the bridge itself answered; ``online`` is the
+        # bridge's verdict about DSH.  A dead bridge must show as unavailable,
+        # not as a live entity with value "offline".
+        self._attr_available = bool(status.get("reachable"))

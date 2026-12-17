@@ -79,9 +79,11 @@ class DSHDshReachableBinarySensor(_DSHBinarySensor):
         """Poll the add-on status endpoint."""
         status = await self._client.status()
         self._attr_is_on = bool(status.get("online"))
-        self._attr_available = "online" in status
+        self._attr_available = bool(status.get("reachable"))
         self._attr_extra_state_attributes = {
-            key: value for key, value in status.items() if key != "online"
+            key: value
+            for key, value in status.items()
+            if key not in ("online", "reachable")
         }
 
 
@@ -103,9 +105,9 @@ class DSHUpdateInProgressBinarySensor(_DSHBinarySensor):
         """Read the bridge's update result endpoint."""
         result = await self._client.update_result()
         self._attr_is_on = result.get("status") == "installing"
-        self._attr_available = "status" in result
+        self._attr_available = bool(result.get("reachable"))
         self._attr_extra_state_attributes = {
             key: value
             for key, value in result.items()
-            if key not in ("status",)
+            if key not in ("status", "reachable")
         }

@@ -73,11 +73,11 @@ DSH 的会话树**按 workspace 分组渲染**。会话必须注册到 workspace
 |------|------|------|
 | `POST /api/session` | **多轮会话中继（当前对话路径）** | ✅ 集成在用 |
 | `GET /api/status` | 状态探针（online / DSH 可达） | ✅ sensor 在用 |
+| `GET /api/sessions` | 会话列表（sessionId / 标题 / 更新时间，需 token） | ✅ 服务 `list_sessions` 在用 |
 | `POST /api/restart` | 重启 DSH 运行时 | ✅ 已接（按钮“重启 DSH”） |
 | `POST /api/update` | 一键更新 DSH（装到 `/data/dsh/vendor`） | ✅ 已接（按钮“更新 DSH”） |
-| `GET /api/update/status` | 查当前/最新/next 版本 | ⚠️ 已实现，未接 UI |
-| `GET /api/update/result` | 查上次更新结果 | ⚠️ 已实现，未接 UI |
-| `POST /api/chat` | headless 一次性调用（无记忆） | 🗑 旧路径，集成已不再调用 |
+| `GET /api/update/status` | 查当前/最新/next 版本 | ✅ 已实现，二进制传感器读取更新状态 |
+| `GET /api/update/result` | 查上次更新结果 | ✅ 已接（`binary_sensor.update_in_progress` 读 `status`） |
 
 > 重启 / 一键更新已接为 HA 按钮实体（“重启 DSH” / “更新 DSH”），与运行时状态传感器同设备。
 > 也可用下方 curl 手动触发。
@@ -90,6 +90,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" http://<addon-host>:3082/api/rest
 curl -X POST -H "Authorization: Bearer $TOKEN" -d '{"channel":"next"}' \
      http://<addon-host>:3082/api/update
 curl -H "Authorization: Bearer $TOKEN" http://<addon-host>:3082/api/update/status
+curl -H "Authorization: Bearer $TOKEN" http://<addon-host>:3082/api/sessions
 ```
 
 ## 接入 HA 设备（可选）
@@ -103,9 +104,8 @@ curl -H "Authorization: Bearer $TOKEN" http://<addon-host>:3082/api/update/statu
 `ha_call_read_tool` / **`ha_call_write_tool`**（通用写，可控设备）/
 `ha_config_get_automation` / `ha_config_set_automation` 等）。
 
-> ⚠️ 状态提示：本部署实测 HA MCP 连接器（`custom-ha_mcp`）当前为**停用**状态
-> （健康检查 0 正常、调用返回 transport error），因此 agent 暂时读不到 HA 实体。
-> 修好连接器后语音控设备即可生效。
+> 连接器是否可用请以 HA 里 `MCP Server` 集成与 DSH 的 MCP 连接器状态为准；
+> 若 `ha_search` 等工具调用报 transport error，重新连接该 MCP 服务器即可。
 
 ## 版本与兼容
 

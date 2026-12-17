@@ -26,7 +26,7 @@
 [last-commit-url]: https://github.com/C3H3-AI/ha-dsh-addon/commits/main
 [addon-badge]: https://img.shields.io/badge/addon-0.2.44-4E9AEE.svg?style=flat-square
 [addon-url]: https://github.com/C3H3-AI/ha-dsh-addon/blob/main/deepseek_harness/config.yaml
-[integration-badge]: https://img.shields.io/badge/integration-0.2.11-4E9AEE.svg?style=flat-square
+[integration-badge]: https://img.shields.io/badge/integration-0.2.12-4E9AEE.svg?style=flat-square
 [integration-url]: https://github.com/C3H3-AI/ha-dsh-addon/blob/main/custom_components/deepseek_harness/manifest.json
 
 将 **DeepSeek Harness（DSH）** —— 上游开源的 AI Agent 运行框架（"一切皆插件"）—— 封装为 Home Assistant Addon。
@@ -56,12 +56,13 @@
 [HA Ingress] ──► [HTTP 代理 :3080] ──► [DSH Web UI 127.0.0.1:3081]
                      │  (注入脚本 / 改写 host.describe)
 [桥接 API :3082] ◄── [deepseek_harness 集成]
-    ├ GET  /api/status      (只读, 放行)
-    ├ POST /api/session     (需 Bearer token, 多轮会话中继 —— 当前对话路径)
-    ├ POST /api/chat        (需 Bearer token, headless 一次性调用, 已不再使用)
-    ├ POST /api/restart     (需 Bearer token)
-    ├ GET  /api/update/status (需 Bearer token)
-    └ POST /api/update      (需 Bearer token, 一键更新)
+    ├ GET  /api/status        (只读, 放行; body 里 online 表示 DSH 是否可达)
+    ├ GET  /api/update/status (只读, 放行; 当前/最新/next 版本)
+    ├ GET  /api/update/result (只读, 放行; 更新进度/结果/错误)
+    ├ POST /api/session       (需 Bearer token, 多轮会话中继 —— 当前对话路径)
+    ├ GET  /api/sessions      (需 Bearer token, 会话列表)
+    ├ POST /api/restart       (需 Bearer token)
+    └ POST /api/update        (需 Bearer token, 一键更新)
 ```
 
 - **持久化**：所有数据在 `/data/dsh/`（会话、设置、凭据、vendor 更新）
@@ -69,7 +70,7 @@
 
 ## 安全
 
-- **桥接 API 共享密钥**：addon 配置 `api_token` 后，所有写操作（chat / restart / update）要求 `Authorization: Bearer <api_token>`；未配置时写操作返回 401（fail-closed）。集成侧配置时填入**相同值**。
+- **桥接 API 共享密钥**：addon 配置 `api_token` 后，所有写操作与非只读查询（session / sessions / restart / update）要求 `Authorization: Bearer <api_token>`；未配置时写操作返回 401（fail-closed）。只读的 status / update/status / update/result 放行。集成侧配置时填入**相同值**。
 - **仅 Ingress 暴露**：addon 不发布任何宿主端口（无 `ports`），Web UI 只能通过 HA 登录后的 Ingress 访问，避免 DSH（具备代码执行能力）暴露到局域网/公网。
 - 桥接 API 监听容器内 `3082`，不映射到宿主机。
 
@@ -171,7 +172,7 @@ DSH 上游若再变更加密方案、bundler URL 形态或 RPC 契约，需要�
 - 排障与调试经验（踩坑实录、排查顺序、常用命令）：[docs/DEBUGGING.md](docs/DEBUGGING.md)
 
 - 本地测试：`node api_server.js`（需 `DSH_API_TOKEN` 环境变量）
-- 双轨版本号：addon 轨 `config.yaml` == `Dockerfile`（当前 `0.2.44`）；集成轨 `const.py` == `manifest.json`（当前 `0.2.11`）。两轨独立、不跨轨比较。CI 通过 `scripts/check-versions.sh` 校验各自一致。
+- 双轨版本号：addon 轨 `config.yaml` == `Dockerfile`（当前 `0.2.44`）；集成轨 `const.py` == `manifest.json`（当前 `0.2.12`）。两轨独立、不跨轨比较。CI 通过 `scripts/check-versions.sh` 校验各自一致。
 - 测试与 CI：桥接 API 契约测试在 `tests/`（随仓库提交），CI（`.github/workflows/ci.yml`）跑 lint + 版本校验 + 契约测试 + 镜像构建。
 
 ## License

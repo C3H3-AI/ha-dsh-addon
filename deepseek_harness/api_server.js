@@ -665,6 +665,26 @@ function handleUpdateResult(req, res) {
   sendJson(res, 200, updateResult || { status: 'idle' });
 }
 
+// ---- 会话列表（集成服务 deepseek_harness.list_sessions 用）----
+// 只读、需 token；返回精简字段，避免把 projections/history 全量暴露出去。
+async function handleSessions(req, res) {
+  try {
+    const list = await dshRpc('session.list', {}, null, '_request');
+    const items = Array.isArray(list?.items) ? list.items : [];
+    const sessions = items.map((it) => ({
+      sessionId: it.sessionId,
+      title: it?.projections?.values?.title ?? null,
+      asOfSeq: it?.projections?.asOfSeq ?? null,
+      updatedAt: it.updatedAt ?? null,
+      running: Boolean(it.running),
+      cwd: it.cwd ?? null,
+    }));
+    sendJson(res, 200, { sessions });
+  } catch (e) {
+    sendJson(res, 502, { sessions: [], error: e.message });
+  }
+}
+
 const server = http.createServer((req, res) => {
   // 只读端点免鉴权：状态查询、更新状态、更新结果
   if (req.method === 'GET' && req.url === '/api/status') return handleStatus(req, res);
@@ -681,6 +701,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url === '/api/update') return handleUpdate(req, res);
   if (req.method === 'POST' && req.url === '/api/session') return handleSession(req, res);
   if (req.method === 'POST' && req.url === '/api/restart') return handleRestart(req, res);
+  if (req.method === 'GET' && req.url === '/api/sessions') return handleSessions(req, res);
   sendJson(res, 404, { error: 'not found' });
 });
 

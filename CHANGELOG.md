@@ -2,6 +2,19 @@
 
 本 addon 的版本变更记录。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 集成 0.2.12（随 addon 0.2.44 发布，无独立 addon 版本）
+
+### 修复
+- **诊断实体 `available` 永远为真**：`DSHClient.status()` / `update_result()` 遇到桥接不可达只返回 `{online: false}` / `{status: unknown}`，两处实体却用 `"online" in status` 判断可用性，导致桥接挂掉时实体仍显示为「可用」。现在响应新增 `reachable` 布尔（HTTP 200 才为真），`sensor.runtime_status`、`binary_sensor.dsh_reachable`、`binary_sensor.update_in_progress` 均以 `reachable` 作为 `available`。
+- **config_flow 拿默认 hostname 连不上**：第三方仓库下 addon slug 带前缀（如 `059194bb_deepseek_harness`，真实 hostname `059194bb-deepseek-harness`），config flow 用默认值 `deepseek_harness` 必然 `cannot_connect`。现在 host 留空时用 Supervisor 自动探测；用默认值连不上时也会回退到探测到的真实 hostname 并写回配置。
+- **CI 的 py_compile 漏了新增文件**：补上 `binary_sensor.py`、`button.py`、`entity_privacy.py`。
+
+### 变更
+- **`GET /api/sessions` 桥接端点**：需 Bearer token，返回精简会话列表（sessionId / title / asOfSeq / updatedAt / running / cwd），让 `deepseek_harness.list_sessions` 服务真正有数据（此前返回空列表）。
+- **服务支持返回值**：`ask` / `list_sessions` 注册 `supports_response=OPTIONAL`，自动化里可用 `response_variable` 取回复；不取响应时仍兼容原调用方式。
+- **文档修正**：README 徽章与双轨版本行、CODE_WIKI 集成版本更新为 0.2.12；顶部 README 桥接 API 表按实际路由重写（`/api/update/status`、`/api/update/result` 为只读放行，删除已不存在的 `/api/chat`）；集成 README 更新为 `update_in_progress` 已接、列出 `/api/sessions`，并去掉本地部署专属的 MCP「已停用」过时提示。
+- 集成版本 0.2.11 → **0.2.12**（`const.py` / `manifest.json` 及内嵌副本同步）。
+
 ## [0.2.44] - 2026-09-27
 
 ### 修复

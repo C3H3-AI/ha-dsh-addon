@@ -24,7 +24,7 @@ from typing import Any
 import aiohttp
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 
 from .const import (
     CONF_API_TOKEN,
@@ -199,11 +199,24 @@ def _register_services(hass: HomeAssistant) -> None:
         sessions = await client.list_sessions()
         return {"sessions": sessions}
 
-    hass.services.async_register(DOMAIN, SERVICE_ASK, async_handle_ask, schema=_ASK_SCHEMA)
+    # supports_response=OPTIONAL: a caller can get the reply back with
+    # ``response_variable`` while a fire-and-forget call still works.
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_ASK,
+        async_handle_ask,
+        schema=_ASK_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     hass.services.async_register(
         DOMAIN, SERVICE_NEW_SESSION, async_handle_new_session, schema=_NEW_SESSION_SCHEMA
     )
-    hass.services.async_register(DOMAIN, SERVICE_LIST_SESSIONS, async_handle_list_sessions)
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_LIST_SESSIONS,
+        async_handle_list_sessions,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
 
 
 def _unregister_services(hass: HomeAssistant) -> None:
