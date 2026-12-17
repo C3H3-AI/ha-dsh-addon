@@ -8,9 +8,24 @@
         "data": {
           "host": "Add-on 主机名",
           "port": "API 端口",
-          "timeout": "对话超时（秒）"
+          "timeout": "对话超时（秒）",
+          "api_token": "API token（与 addon 配置一致）"
+        }
+      },
+      "reconfigure": {
+        "title": "重新配置 DeepSeek Harness",
+        "description": "修改 add-on 连接设置。",
+        "data": {
+          "host": "Add-on 主机名",
+          "port": "API 端口",
+          "timeout": "对话超时（秒）",
+          "api_token": "API token（与 addon 配置一致）"
         }
       }
+    },
+    "error": {
+      "cannot_connect": "无法连接到 DeepSeek Harness add-on，请检查主机名/端口以及 add-on 是否在运行。",
+      "invalid_port": "端口无效，应为 1-65535。"
     }
   },
   "entity": {

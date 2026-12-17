@@ -36,11 +36,19 @@ class _DSHBaseButton(ButtonEntity):
 
     _attr_has_entity_name = True
 
-    def __init__(self, entry: ConfigEntry, client: Any, key: str, name: str) -> None:
+    def __init__(
+        self,
+        entry: ConfigEntry,
+        client: Any,
+        key: str,
+        name: str,
+        translation_key: str,
+    ) -> None:
         self._entry = entry
         self._client = client
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_name = name
+        self._attr_translation_key = translation_key
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             name="DeepSeek Harness",
@@ -53,7 +61,7 @@ class DSHRestartButton(_DSHBaseButton):
     """Restart the DSH runtime inside the add-on."""
 
     def __init__(self, entry: ConfigEntry, client: Any) -> None:
-        super().__init__(entry, client, "restart", "重启 DSH")
+        super().__init__(entry, client, "restart", "重启 DSH", "restart")
 
     async def async_press(self) -> None:
         """Handle the button press."""
@@ -66,7 +74,7 @@ class DSHUpdateButton(_DSHBaseButton):
     """Trigger the add-on's one-click DSH update."""
 
     def __init__(self, entry: ConfigEntry, client: Any) -> None:
-        super().__init__(entry, client, "update", "更新 DSH")
+        super().__init__(entry, client, "update", "更新 DSH", "update")
         self._attr_extra_state_attributes: dict[str, Any] = {}
 
     async def async_press(self) -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -9,6 +11,8 @@ from homeassistant.helpers.device_registry import DeviceInfo
 
 from .const import DOMAIN
 from .dsh_client import DSHClient
+
+SCAN_INTERVAL = timedelta(seconds=30)
 
 
 async def async_setup_entry(
@@ -46,3 +50,4 @@ class DSHRuntimeSensor(SensorEntity):
         self._attr_extra_state_attributes = {
             key: value for key, value in status.items() if key != "online"
         }
+        self._attr_available = True
