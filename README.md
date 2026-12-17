@@ -24,12 +24,12 @@
 [license-url]: https://github.com/C3H3-AI/ha-dsh-addon/blob/main/LICENSE
 [last-commit-badge]: https://img.shields.io/github/last-commit/C3H3-AI/ha-dsh-addon.svg?style=flat-square
 [last-commit-url]: https://github.com/C3H3-AI/ha-dsh-addon/commits/main
-[addon-badge]: https://img.shields.io/badge/addon-0.2.43-4E9AEE.svg?style=flat-square
+[addon-badge]: https://img.shields.io/badge/addon-0.2.44-4E9AEE.svg?style=flat-square
 [addon-url]: https://github.com/C3H3-AI/ha-dsh-addon/blob/main/deepseek_harness/config.yaml
-[integration-badge]: https://img.shields.io/badge/integration-0.2.4-4E9AEE.svg?style=flat-square
+[integration-badge]: https://img.shields.io/badge/integration-0.2.10-4E9AEE.svg?style=flat-square
 [integration-url]: https://github.com/C3H3-AI/ha-dsh-addon/blob/main/custom_components/deepseek_harness/manifest.json
 
-> ⚠️ **当前版本为 BETA**：DSH 上游处于 developer preview（0.1.2-rc.x），本 addon 的适配层（认证注入、ingress 兼容、会话中继）随上游变动快速迭代，功能可能不稳定。遇到问题请先更新 addon 与 DSH 至最新版，并在 issue 中附上 addon 日志。
+> ⚠️ **当前版本为 BETA**：DSH 上游处于 developer preview（当前发布版 `0.3.0-rc.3`），本 addon 的适配层（认证注入、ingress 兼容、会话中继）随上游变动快速迭代，功能可能不稳定。遇到问题请先更新 addon 与 DSH 至最新版，并在 issue 中附上 addon 日志。
 
 将 **DeepSeek Harness（DSH）** —— 上游开源的 AI Agent 运行框架（"一切皆插件"）—— 封装为 Home Assistant Addon。
 
@@ -81,7 +81,7 @@ DSH 处于测试期（rc.x），更新频繁。本 addon 提供 Web 一键更新
 
 1. 打开 DSH Web UI（侧边栏 → DSH Agent）
 2. 进入 **设置（Settings）** 页面，底部出现 **DSH 更新** 卡片
-3. 点击 → 确认 → 自动：`npm install @deepseek-ai/dsh@next` 到 `/data/dsh/vendor` → 原子切换 → 容器重启
+3. 点击 → 确认 → 自动：`npm install @deepseek-ai/dsh@next`（当前为 `0.3.0-rc.3`）到 `/data/dsh/vendor` → 原子切换 → 容器重启
 
 - 更新后的 DSH 装在**持久化目录** `/data/dsh/vendor`，镜像内置版保留作离线兜底与回滚
 - addon 壳依赖 DSH 的会话 RPC 契约（session.create / session.history / session.prompt）；契约变化时只改 addon 桥接层，HA 集成不动
@@ -106,7 +106,7 @@ DSH 处于测试期（rc.x），更新频繁。本 addon 提供 Web 一键更新
 
 ## DSH 兼容性
 
-addon 兼容层的目标是当前 DSH 版本线（镜像内置与 vendor 自动安装同源，均为 `next` 通道当前版本）。针对该版本线的关键适配由 addon 自动完成，用户无感知：
+addon 兼容层的目标是当前 DSH 版本线（镜像内置与 vendor 自动安装同源，均为 `next` 通道当前版本，当前为 `0.3.0-rc.3`）。针对该版本线的关键适配由 addon 自动完成，用户无感知：
 
 - **强制浏览器会话认证**（rc.1+ 对全部 API 401 拦截）：代理自动从持久化凭据生成签名 Cookie 并注入全部转发请求与 WebSocket，桥接层同样按需生成、401 自动重试。
 - **Ingress 查询串规范化**：HA ingress 转发会重编码查询串，破坏 DSH 插件打包器 URL（`/plugins/??列表&rev=x`）的精确匹配；代理自动还原。
@@ -173,7 +173,7 @@ DSH 上游若再变更加密方案、bundler URL 形态或 RPC 契约，需要�
 - 排障与调试经验（踩坑实录、排查顺序、常用命令）：[docs/DEBUGGING.md](docs/DEBUGGING.md)
 
 - 本地测试：`node api_server.js`（需 `DSH_API_TOKEN` 环境变量）
-- 双轨版本号：addon 轨 `config.yaml` == `Dockerfile`（当前 `0.2.43`）；集成轨 `const.py` == `manifest.json`（当前 `0.2.4`）。两轨独立、不跨轨比较。CI 通过 `scripts/check-versions.sh` 校验各自一致。
+- 双轨版本号：addon 轨 `config.yaml` == `Dockerfile`（当前 `0.2.44`）；集成轨 `const.py` == `manifest.json`（当前 `0.2.10`）。两轨独立、不跨轨比较。CI 通过 `scripts/check-versions.sh` 校验各自一致。
 - 测试与 CI：桥接 API 契约测试在 `tests/`（随仓库提交），CI（`.github/workflows/ci.yml`）跑 lint + 版本校验 + 契约测试 + 镜像构建。
 
 ## License
