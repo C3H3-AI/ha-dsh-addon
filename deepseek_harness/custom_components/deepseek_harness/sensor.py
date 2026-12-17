@@ -26,7 +26,13 @@ async def async_setup_entry(
 
 
 class DSHRuntimeSensor(SensorEntity):
-    """Reports whether the DSH add-on API is reachable."""
+    """Reports whether the DSH add-on API is reachable.
+
+    ``/api/status`` always returns HTTP 200 — the real state is in the body
+    (``online`` true/false).  The entity must therefore derive its
+    ``available`` from the body, not from the HTTP call succeeding: otherwise a
+    bridge that is up while DSH is down would look healthy.
+    """
 
     _attr_has_entity_name = True
     _attr_name = "运行时状态"
@@ -50,4 +56,6 @@ class DSHRuntimeSensor(SensorEntity):
         self._attr_extra_state_attributes = {
             key: value for key, value in status.items() if key != "online"
         }
-        self._attr_available = True
+        # The bridge answered (online true/false) => the entity is available;
+        # the reported value says whether DSH itself is reachable.
+        self._attr_available = "online" in status
