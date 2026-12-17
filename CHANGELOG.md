@@ -15,6 +15,15 @@
 - **文档修正**：README 徽章与双轨版本行、CODE_WIKI 集成版本更新为 0.2.12；顶部 README 桥接 API 表按实际路由重写（`/api/update/status`、`/api/update/result` 为只读放行，删除已不存在的 `/api/chat`）；集成 README 更新为 `update_in_progress` 已接、列出 `/api/sessions`，并去掉本地部署专属的 MCP「已停用」过时提示。
 - 集成版本 0.2.11 → **0.2.12**（`const.py` / `manifest.json` 及内嵌副本同步）。
 
+## [0.2.45] - 2026-12-18
+
+### 修复
+
+- **`|| true` 吞掉 apt-get 失败，导致镜像缺 jq/curl（issue #9）**：`RUN apt-get update && apt-get install ... && update-ca-certificates 2>/dev/null || true && rm -rf ...` 在 bash 中左结合，`|| true` 本是想容忍 `update-ca-certificates` 的失败，但 apt-get 失败时同样被它吞掉，整条 RUN 仍返回 0，于是镜像被建成**没有 jq / curl / wget 的残废版**——`run.sh` 第 17 行 `jq: command not found`，容器启动即崩溃循环（issue 里 `/run.sh: line 739: curl: command not found` 是同一原因的下一个症状）。现把 `update-ca-certificates` 拆成独立 RUN，apt-get 失败会让构建直接失败，不再静默产出坏镜像。
+
+### 集成
+
+- 集成版本 `0.2.12`（诊断实体 `reachable`、`/api/sessions` 端点、config_flow host 自动探测），随本 tag 发布。
 ## [0.2.44] - 2026-09-27
 
 ### 修复

@@ -1,4 +1,4 @@
-ARG BUILD_VERSION="0.2.44"
+ARG BUILD_VERSION="0.2.45"
 ARG BUILD_ARCH="aarch64"
 ARG BUILD_FROM="node:22-bookworm-slim"
 
@@ -35,7 +35,13 @@ RUN sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.li
 #   curl: error setting certificate file: /etc/ssl/certs/ca-certificates.crt
 # 症状极具迷惑性 —— DNS 正常、TCP 能连（Trying/Connected 都打印了），
 # 但 TLS 握手就断，npm/curl 全部 000，看起来像"容器没网"。
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# ⚠️ 这里绝不能把 `|| true` 跟在 apt-get 链后面：bash 里 `A && B || true && C`
+# 是左结合的——apt-get 失败会被 `|| true` 吞掉、整条 RUN 仍成功，镜像被
+# 建成"没有 jq / curl / wget"的残废版，run.sh 第 17 行的 jq 直接 command
+# not found，容器启动即崩溃循环（issue #9）。update-ca-certificates 必须
+# 单独成一条 RUN，它的容错不能波及 apt-get。
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
         bash \
         curl \
         wget \
@@ -43,9 +49,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 \
         build-essential \
         ca-certificates \
-    && update-ca-certificates 2>/dev/null || true \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /data/dsh
+
+# 刷新 CA 证书（失败不致命，但独立于 apt 安装，避免掩盖 apt 失败）
+RUN update-ca-certificates || true
 
 ENV PATH="/usr/local/share/pnpm:/usr/local/bin:/root/.local/share/pnpm/bin:${PATH}"
 RUN npm install -g pnpm \
