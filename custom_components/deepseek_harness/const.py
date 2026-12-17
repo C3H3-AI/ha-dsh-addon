@@ -1,7 +1,7 @@
 """Constants for the DeepSeek Harness integration."""
 
 DOMAIN = "deepseek_harness"
-VERSION = "0.2.11"
+VERSION = "0.2.12"
 
 CONF_HOST = "host"
 CONF_PORT = "port"

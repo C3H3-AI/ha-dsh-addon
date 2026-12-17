@@ -98,7 +98,14 @@ class DSHClient:
             raise DSHClientError(f"无法连接 DSH：{err}") from err
 
     async def status(self) -> dict[str, Any]:
-        """Return runtime status dict; always includes ``online``."""
+        """Return runtime status dict; always includes ``online`` and ``reachable``.
+
+        ``reachable`` says whether the bridge itself answered with HTTP 200.
+        ``online`` is the bridge's verdict about the DSH web runtime.  The two
+        differ when the bridge is up but DSH is down; entities must use
+        ``reachable`` for ``available`` so a dead bridge shows as unavailable
+        instead of as a permanently "offline" entity.
+        """
         session = await self._get_session()
         try:
             async with asyncio.timeout(10):
@@ -106,10 +113,17 @@ class DSHClient:
                     f"{self._base_url}/api/status", headers=self._headers()
                 ) as resp:
                     if resp.status != 200:
-                        return {"online": False, "error": f"status {resp.status}"}
-                    return await resp.json()
-        except (aiohttp.ClientError, asyncio.TimeoutError):
-            return {"online": False}
+                        return {
+                            "online": False,
+                            "reachable": False,
+                            "error": f"status {resp.status}",
+                        }
+                    data = await resp.json()
+                    if isinstance(data, dict):
+                        data.setdefault("reachable", True)
+                    return data
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+            return {"online": False, "reachable": False, "error": str(err)}
 
     async def update_status(self) -> dict[str, Any]:
         """Return DSH update info (current/latest/next, vendor in use)."""
@@ -127,7 +141,11 @@ class DSHClient:
             return {"ok": False, "error": str(err)}
 
     async def update_result(self) -> dict[str, Any]:
-        """Return the add-on's last/current update result (``status`` key)."""
+        """Return the add-on's last/current update result (``status`` key).
+
+        ``reachable`` distinguishes a bridge that answered from a transport
+        failure (which returns ``status: unknown`` plus ``reachable: False``).
+        """
         session = await self._get_session()
         try:
             async with asyncio.timeout(10):
@@ -136,10 +154,17 @@ class DSHClient:
                     headers=self._headers(),
                 ) as resp:
                     if resp.status != 200:
-                        return {"status": "unknown", "error": f"status {resp.status}"}
-                    return await resp.json()
-        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
-            return {"status": "unknown", "error": str(err)}
+                        return {
+                            "status": "unknown",
+                            "reachable": False,
+                            "error": f"status {resp.status}",
+                        }
+                    data = await resp.json()
+                    if isinstance(data, dict):
+                        data.setdefault("reachable", True)
+                    return data
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+            return {"status": "unknown", "reachable": False, "error": str(err)}
 
     async def list_sessions(self) -> list[dict[str, Any]]:
         """Ask the bridge for known DSH sessions (empty if not supported).

@@ -190,6 +190,23 @@ async function run() {
             const codes = [a.status, b.status].sort();
             assert('one request is rejected with 429', codes.includes(429), `codes=${codes.join(',')}`);
         }
+
+        // ===== 8. GET /api/sessions (auth + list) =====.
+        console.log('8. GET /api/sessions');
+        {
+            const noAuth = await fetch('GET', '/api/sessions');
+            assert('without token returns 401', noAuth.status === 401, `got ${noAuth.status}`);
+            const r = await fetch('GET', '/api/sessions', {
+                headers: { Authorization: `Bearer ${TEST_TOKEN}` },
+            });
+            assert('with token returns 200', r.status === 200, `got ${r.status}`);
+            assert('returns sessions array',
+                r.json && Array.isArray(r.json.sessions),
+                JSON.stringify(r.json));
+            assert('sessions carry sessionId',
+                r.json && r.json.sessions.every((s) => typeof s.sessionId === 'string'),
+                JSON.stringify(r.json && r.json.sessions));
+        }
     } catch (e) {
         console.log(`  ✗ run aborted: ${e.message}`);
         failed++;

@@ -40,6 +40,9 @@ jobs:
           python3 -m py_compile custom_components/deepseek_harness/conversation.py
           python3 -m py_compile custom_components/deepseek_harness/dsh_client.py
           python3 -m py_compile custom_components/deepseek_harness/sensor.py
+          python3 -m py_compile custom_components/deepseek_harness/binary_sensor.py
+          python3 -m py_compile custom_components/deepseek_harness/button.py
+          python3 -m py_compile custom_components/deepseek_harness/entity_privacy.py
 
   version-consistency:
     name: Version Consistency

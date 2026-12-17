@@ -9,6 +9,7 @@ from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from . import _detect_addon_host
 from .const import (
     CONF_API_TOKEN,
     CONF_HOST,
@@ -34,8 +35,13 @@ async def _validate_input(
     errors: dict[str, str] = {}
     host = user_input.get(CONF_HOST, "").strip()
     if not host:
-        errors[CONF_HOST] = "cannot_connect"
-        return errors
+        # 用户没填时交给 Supervisor 自动探测（第三方仓库 slug 带前缀，
+        # 默认值 deepseek_harness 在那种环境下解析不到）。
+        host = await _detect_addon_host(hass) or ""
+        if not host:
+            errors[CONF_HOST] = "cannot_connect"
+            return errors
+        user_input[CONF_HOST] = host
     port = user_input.get(CONF_PORT, DEFAULT_PORT)
     if not isinstance(port, int) or not (1 <= port <= 65535):
         errors[CONF_PORT] = "invalid_port"
@@ -49,6 +55,21 @@ async def _validate_input(
     )
     status = await client.status()
     if not status.get("online"):
+        # 默认主机名在第三方仓库下解析不到；尝试 Supervisor 探测到的真实
+        # hostname 再校验一次，成功则回写 user_input 让保存的 host 正确。
+        if host == DEFAULT_HOST:
+            detected = await _detect_addon_host(hass)
+            if detected and detected != host:
+                retry = DSHClient(
+                    f"http://{detected}:{port}",
+                    session=async_get_clientsession(hass),
+                    timeout=10,
+                    api_token=user_input.get(CONF_API_TOKEN) or None,
+                )
+                retry_status = await retry.status()
+                if retry_status.get("online"):
+                    user_input[CONF_HOST] = detected
+                    return errors
         errors["base"] = "cannot_connect"
         return errors
     return errors
