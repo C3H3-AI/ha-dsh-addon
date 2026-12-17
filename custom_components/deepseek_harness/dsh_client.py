@@ -126,6 +126,41 @@ class DSHClient:
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
             return {"ok": False, "error": str(err)}
 
+    async def update_result(self) -> dict[str, Any]:
+        """Return the add-on's last/current update result (``status`` key)."""
+        session = await self._get_session()
+        try:
+            async with asyncio.timeout(10):
+                async with session.get(
+                    f"{self._base_url}/api/update/result",
+                    headers=self._headers(),
+                ) as resp:
+                    if resp.status != 200:
+                        return {"status": "unknown", "error": f"status {resp.status}"}
+                    return await resp.json()
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            return {"status": "unknown", "error": str(err)}
+
+    async def list_sessions(self) -> list[dict[str, Any]]:
+        """Ask the bridge for known DSH sessions (empty if not supported).
+
+        The bridge does not expose a sessions endpoint yet; when it answers
+        non-200 / non-JSON we return an empty list instead of failing the
+        service call.
+        """
+        session = await self._get_session()
+        try:
+            async with asyncio.timeout(10):
+                async with session.get(
+                    f"{self._base_url}/api/sessions", headers=self._headers()
+                ) as resp:
+                    if resp.status != 200:
+                        return []
+                    data = await resp.json()
+                    return data.get("sessions", []) if isinstance(data, dict) else []
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+            return []
+
     async def trigger_update(self, channel: str = "next") -> dict[str, Any]:
         """Ask the add-on to update the DSH runtime in place.
 

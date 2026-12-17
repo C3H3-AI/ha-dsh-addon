@@ -1,0 +1,33 @@
+ask:
+  name: Ask DeepSeek Harness
+  description: >-
+    Send a message to the DSH agent through the multi-turn session relay and
+    return the reply. Usable from automations and scripts, not just Assist.
+  fields:
+    message:
+      name: Message
+      description: The text to send to the DSH agent.
+      required: true
+      example: 帮我看一下客厅现在的温度
+    session:
+      name: Session
+      description: Optional DSH sessionId to continue an existing conversation.
+      required: false
+      example: 01HZ...
+
+new_session:
+  name: New DSH session
+  description: >-
+    Reset the conversation so the next message starts a fresh DSH session.
+  fields:
+    conversation_id:
+      name: Conversation ID
+      description: Optional HA conversation_id to reset.
+      required: false
+
+list_sessions:
+  name: List DSH sessions
+  description: >-
+    Ask the add-on for the DSH sessions it knows about (requires a bridge
+    endpoint; returns an error if the add-on does not expose it yet).
+  fields: {}

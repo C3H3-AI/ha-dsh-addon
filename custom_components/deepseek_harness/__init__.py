@@ -7,6 +7,11 @@ Architecture (A+B):
     an Assist conversation agent, entities, services and (later) a panel.
     It talks to the add-on through a small stable HTTP bridge API, never to
     DSH's volatile RC internals directly.
+
+Services (registered in ``async_setup_entry``):
+  * ``deepseek_harness.ask``            — send a message, get the reply
+  * ``deepseek_harness.new_session``    — reset / start a fresh session
+  * ``deepseek_harness.list_sessions``  — ask the bridge for sessions
 """
 
 from __future__ import annotations
@@ -14,10 +19,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from typing import Any
 
 import aiohttp
+import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall
 
 from .const import (
     CONF_API_TOKEN,
@@ -28,11 +35,31 @@ from .const import (
     DEFAULT_TIMEOUT,
     DOMAIN,
 )
-from .dsh_client import DSHClient
+from .dsh_client import DSHClient, DSHClientError
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = ["button", "conversation", "sensor"]
+PLATFORMS = ["binary_sensor", "button", "conversation", "sensor"]
+
+SERVICE_ASK = "ask"
+SERVICE_NEW_SESSION = "new_session"
+SERVICE_LIST_SESSIONS = "list_sessions"
+
+ATTR_MESSAGE = "message"
+ATTR_SESSION = "session"
+ATTR_CONVERSATION_ID = "conversation_id"
+
+_ASK_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_MESSAGE): str,
+        vol.Optional(ATTR_SESSION): str,
+    }
+)
+_NEW_SESSION_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONVERSATION_ID): str,
+    }
+)
 
 
 async def _detect_addon_host(hass: HomeAssistant) -> str | None:
@@ -76,6 +103,19 @@ async def _detect_addon_host(hass: HomeAssistant) -> str | None:
     return None
 
 
+def _entry_data(hass: HomeAssistant) -> dict[str, Any]:
+    return hass.data.get(DOMAIN, {})
+
+
+def _client_for_call(hass: HomeAssistant) -> DSHClient | None:
+    """Pick a configured entry's client for a service call."""
+    for data in hass.data.get(DOMAIN, {}).values():
+        client = data.get("client")
+        if client is not None:
+            return client
+    return None
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up DeepSeek Harness from a config entry."""
     host = entry.data[CONF_HOST]
@@ -101,6 +141,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {"client": client}
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    _register_services(hass)
     return True
 
 
@@ -111,4 +153,61 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         client = hass.data[DOMAIN].pop(entry.entry_id, {}).get("client")
         if client is not None:
             await client.close()
+        if not hass.data.get(DOMAIN):
+            hass.data.pop(DOMAIN, None)
+            _unregister_services(hass)
     return unloaded
+
+
+def _register_services(hass: HomeAssistant) -> None:
+    """Register the DSH services (idempotent)."""
+
+    async def async_handle_ask(call: ServiceCall) -> dict[str, Any]:
+        client = _client_for_call(hass)
+        if client is None:
+            _LOGGER.warning("deepseek_harness.ask: no configured entry")
+            return {"text": "", "sessionId": None, "error": "no configured entry"}
+        try:
+            text, session_id = await client.chat_session(
+                call.data[ATTR_MESSAGE], call.data.get(ATTR_SESSION)
+            )
+        except DSHClientError as err:
+            _LOGGER.warning("deepseek_harness.ask failed: %s", err)
+            return {"text": "", "sessionId": None, "error": str(err)}
+        hass.bus.async_fire(
+            f"{DOMAIN}_ask_result",
+            {"text": text, "sessionId": session_id},
+        )
+        return {"text": text, "sessionId": session_id}
+
+    async def async_handle_new_session(call: ServiceCall) -> None:
+        # The conversation agent keys its session on conversation_id; clearing
+        # the stored id lets the next message start a fresh DSH session.
+        _LOGGER.info(
+            "deepseek_harness.new_session called (conversation_id=%s)",
+            call.data.get(ATTR_CONVERSATION_ID),
+        )
+        hass.bus.async_fire(
+            f"{DOMAIN}_new_session",
+            {ATTR_CONVERSATION_ID: call.data.get(ATTR_CONVERSATION_ID)},
+        )
+
+    async def async_handle_list_sessions(call: ServiceCall) -> dict[str, Any]:
+        client = _client_for_call(hass)
+        if client is None:
+            return {"sessions": [], "error": "no configured entry"}
+        sessions = await client.list_sessions()
+        return {"sessions": sessions}
+
+    hass.services.async_register(DOMAIN, SERVICE_ASK, async_handle_ask, schema=_ASK_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, SERVICE_NEW_SESSION, async_handle_new_session, schema=_NEW_SESSION_SCHEMA
+    )
+    hass.services.async_register(DOMAIN, SERVICE_LIST_SESSIONS, async_handle_list_sessions)
+
+
+def _unregister_services(hass: HomeAssistant) -> None:
+    """Remove the DSH services when the last entry unloads."""
+    for service in (SERVICE_ASK, SERVICE_NEW_SESSION, SERVICE_LIST_SESSIONS):
+        if hass.services.has_service(DOMAIN, service):
+            hass.services.async_remove(DOMAIN, service)

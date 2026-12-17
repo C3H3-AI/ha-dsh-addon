@@ -34,6 +34,14 @@
         "name": "Runtime Status"
       }
     },
+    "binary_sensor": {
+      "dsh_reachable": {
+        "name": "DSH Reachable"
+      },
+      "update_in_progress": {
+        "name": "DSH Update In Progress"
+      }
+    },
     "button": {
       "restart": {
         "name": "Restart DSH"

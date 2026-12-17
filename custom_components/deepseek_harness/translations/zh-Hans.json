@@ -34,6 +34,14 @@
         "name": "运行时状态"
       }
     },
+    "binary_sensor": {
+      "dsh_reachable": {
+        "name": "DSH 可达"
+      },
+      "update_in_progress": {
+        "name": "DSH 更新中"
+      }
+    },
     "button": {
       "restart": {
         "name": "重启 DSH"

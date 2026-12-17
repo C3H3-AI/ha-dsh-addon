@@ -119,3 +119,19 @@ curl -H "Authorization: Bearer $TOKEN" http://<addon-host>:3082/api/update/statu
 - 会话可见：HA 发起的对话出现在 DSH 界面会话树（如 “测试通过”）。
 - 工具调用：agent 会加载 `ha-mcp` 技能并调用 HA MCP 工具（连通性取决于连接器配置）。
 - 移动端 UI：`dsh-mobile-fix` 插件（设置界面单栏化 + 双击最大化）已验证生效。
+
+## 服务（services）
+
+| 服务 | 用途 |
+|------|------|
+| `deepseek_harness.ask` | 发送一条消息给 DSH agent，返回回复（复用 `/api/session`，可传 `session` 续接） |
+| `deepseek_harness.new_session` | 重置/新开会话（发 `deepseek_harness_new_session` 事件） |
+| `deepseek_harness.list_sessions` | 查询桥接层暴露的会话列表（桥接未实现时返回空列表） |
+
+自动化里调用 `deepseek_harness.ask` 即可让 DSH 干活，不再只能在 Assist 里对话。
+
+## 诊断实体与隐私闸
+
+- `binary_sensor.dsh_reachable`（DSH 可达）、`binary_sensor.update_in_progress`（更新中），均为 DIAGNOSTIC 分类。
+- `sensor.runtime_status` 的 `available` 现在跟随 `/api/status` 的 body（`online` 键），bridge 活着但 DSH 挂了时不再伪装健康。
+- `entity_privacy.py` 提供 `entity_is_exposed` / `filter_exposed_entities`，与 HA 的 Expose 设置对齐（参考 ha_claw 的 `entity_privacy` 设计）；把设备状态喂给 agent 前应先过这道闸。
