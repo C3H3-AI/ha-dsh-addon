@@ -28,10 +28,43 @@
       "invalid_port": "Invalid port; it must be between 1 and 65535."
     }
   },
+  "services": {
+    "ask": {
+      "name": "Ask DSH",
+      "description": "Send a message to the DSH agent and get the reply.",
+      "fields": {
+        "message": {
+          "name": "Message",
+          "description": "The text to send to the DSH agent."
+        },
+        "session": {
+          "name": "Session",
+          "description": "Optional DSH sessionId to continue an existing conversation."
+        }
+      }
+    },
+    "new_session": {
+      "name": "New DSH session",
+      "description": "Reset the conversation so the next message starts a fresh DSH session.",
+      "fields": {
+        "conversation_id": {
+          "name": "Conversation ID",
+          "description": "Optional HA conversation_id to reset."
+        }
+      }
+    },
+    "list_sessions": {
+      "name": "List DSH sessions",
+      "description": "List the DSH sessions known to the bridge."
+    }
+  },
   "entity": {
     "sensor": {
       "runtime_status": {
         "name": "Runtime Status"
+      },
+      "dsh_version": {
+        "name": "DSH Version"
       }
     },
     "binary_sensor": {

@@ -28,10 +28,43 @@
       "invalid_port": "端口无效，应为 1-65535。"
     }
   },
+  "services": {
+    "ask": {
+      "name": "询问 DSH",
+      "description": "向 DSH Agent 发送一条消息并返回回复。",
+      "fields": {
+        "message": {
+          "name": "消息",
+          "description": "要发送给 DSH Agent 的文本。"
+        },
+        "session": {
+          "name": "会话",
+          "description": "可选：已有 DSH 会话的 sessionId，用于继续对话。"
+        }
+      }
+    },
+    "new_session": {
+      "name": "新建 DSH 会话",
+      "description": "重置对话，使下一条消息开启全新的 DSH 会话。",
+      "fields": {
+        "conversation_id": {
+          "name": "对话 ID",
+          "description": "可选：要重置的 HA conversation_id。"
+        }
+      }
+    },
+    "list_sessions": {
+      "name": "列出 DSH 会话",
+      "description": "列出桥接层已知的 DSH 会话。"
+    }
+  },
   "entity": {
     "sensor": {
       "runtime_status": {
         "name": "运行时状态"
+      },
+      "dsh_version": {
+        "name": "DSH 版本"
       }
     },
     "binary_sensor": {

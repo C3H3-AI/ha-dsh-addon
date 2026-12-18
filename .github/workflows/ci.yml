@@ -43,6 +43,7 @@ jobs:
           python3 -m py_compile custom_components/deepseek_harness/binary_sensor.py
           python3 -m py_compile custom_components/deepseek_harness/button.py
           python3 -m py_compile custom_components/deepseek_harness/entity_privacy.py
+          python3 -m py_compile custom_components/deepseek_harness/coordinator.py
 
   version-consistency:
     name: Version Consistency

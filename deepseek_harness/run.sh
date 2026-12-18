@@ -278,14 +278,30 @@ fi
 CC_SRC="/custom_components/deepseek_harness"
 CC_DST="/config/custom_components/deepseek_harness"
 if [ -d "${CC_SRC}" ]; then
-    echo "[DSH Addon] Deploying custom_components/deepseek_harness to HA..."
-    rm -rf "${CC_DST}"
-    mkdir -p "$(dirname "${CC_DST}")"
-    cp -a "${CC_SRC}" "${CC_DST}"
-    echo "[DSH Addon]   Deployed: $(find "${CC_DST}" -type f | wc -l) files"
-    # 清理 __pycache__ 防止 HA 加载缓存旧代码
-    find "${CC_DST}" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
-    echo "[DSH Addon]   Custom component deployed to ${CC_DST}"
+    # ⚠️ 不能无条件覆盖：用户可能用 HACS 装了更新的版本（/config 下由 HACS 管理），
+    # 而镜像内嵌的是构建时那一版。以前 `rm -rf + cp -a` 会把 HACS 装的
+    # 新版（0.2.11/0.2.12…）在每次 addon 启动时打回镜像里的旧版（0.2.8）。
+    # 现在：只有镜像版 >= 已装版（或目标不存在）时才部署；已装版更新则跳过。
+    src_ver=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "${CC_SRC}/const.py" 2>/dev/null | head -1)
+    dst_ver=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "${CC_DST}/const.py" 2>/dev/null | head -1)
+    deploy=1
+    if [ -n "${dst_ver}" ] && [ -n "${src_ver}" ]; then
+        newest=$(printf '%s\n%s\n' "${src_ver}" "${dst_ver}" | sort -V | tail -1)
+        if [ "${newest}" != "${src_ver}" ]; then
+            deploy=0
+            echo "[DSH Addon] Skip deploying embedded custom_components: installed ${dst_ver} > image ${src_ver}"
+        fi
+    fi
+    if [ "${deploy}" = "1" ]; then
+        echo "[DSH Addon] Deploying custom_components/deepseek_harness to HA (image ${src_ver:-?}, installed ${dst_ver:-none})..."
+        rm -rf "${CC_DST}"
+        mkdir -p "$(dirname "${CC_DST}")"
+        cp -a "${CC_SRC}" "${CC_DST}"
+        echo "[DSH Addon]   Deployed: $(find "${CC_DST}" -type f | wc -l) files"
+        # 清理 __pycache__ 防止 HA 加载缓存旧代码
+        find "${CC_DST}" -name '__pycache__' -type d -exec rm -rf {} + 2>/dev/null || true
+        echo "[DSH Addon]   Custom component deployed to ${CC_DST}"
+    fi
 else
     echo "[DSH Addon] WARNING: /custom_components not found in container (old image?) - skipping deployment"
 fi
