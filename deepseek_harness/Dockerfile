@@ -1,13 +1,15 @@
-ARG BUILD_VERSION="0.2.47"
+ARG BUILD_VERSION="0.2.48"
 ARG BUILD_ARCH="aarch64"
 ARG BUILD_FROM="node:22-bookworm-slim"
+ARG DEBIAN_MIRROR="deb.debian.org"
+ARG BUILD_NPM_REGISTRY="https://registry.npmjs.org"
 
 # ============================================================
 # 单阶段构建：使用 node:22-bookworm-slim（Debian 基础镜像）
 # 不使用 Alpine（避免 node-pty 等原生模块的 musl/glibc 兼容性问题）
 # 不使用 HA 基础镜像（避免 s6-overlay PID 1 限制）
 # 配置通过 /data/options.json 读取（HA Supervisor 挂载）
-# npm install 使用国内镜像源，避免低性能设备上超时
+# npm / apt 源默认走官方源，可用构建参数切国内镜像（见 BUILD_NPM_REGISTRY / DEBIAN_MIRROR）
 # build_from 由 build.yaml 传入，需在 FROM 之后才能在 LABEL/后续使用
 # ============================================================
 FROM ${BUILD_FROM}
@@ -15,6 +17,8 @@ FROM ${BUILD_FROM}
 # 重新声明 ARG 使其在构建阶段可用（预声明在 FROM 之前的 ARG 不在同一作用域）
 ARG BUILD_VERSION
 ARG BUILD_ARCH
+ARG DEBIAN_MIRROR
+ARG BUILD_NPM_REGISTRY
 
 # Labels
 LABEL \
@@ -25,9 +29,24 @@ LABEL \
     io.hass.description="DeepSeek Harness Home Assistant 加载项 - 在 HA 中运行开源 AI Agent 框架，一切皆插件" \
     io.hass.url="https://github.com/C3H3-AI/ha-dsh-addon"
 
-# 使用国内镜像源加速
-RUN sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.list.d/debian.sources 2>/dev/null || \
-    sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.list
+# apt 源：默认走 deb.debian.org（Fastly 全球 CDN，海内外都能解析）；
+# 构建时可用 --build-arg DEBIAN_MIRROR=mirrors.tuna.tsinghua.edu.cn 指定
+# 国内镜像。若指定的镜像不可达，apt-get update 失败后会回退到官方源重试
+# 一次 —— 既保留国内加速，又不会让海外用户像 v0.2.46 那样被硬编码的
+# tuna 镜像卡死在构建阶段（issue #9 后续反馈：Step 2/15 connection timed out）。
+RUN set -eux; \
+    if [ -n "${DEBIAN_MIRROR}" ] && [ "${DEBIAN_MIRROR}" != "deb.debian.org" ]; then \
+      for src in /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list; do \
+        [ -f "$src" ] && sed -i "s|deb.debian.org|${DEBIAN_MIRROR}|g" "$src" || true; \
+      done; \
+    fi; \
+    if ! apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=15 update; then \
+      echo "WARN: apt-get update failed with DEBIAN_MIRROR=${DEBIAN_MIRROR}, falling back to deb.debian.org"; \
+      for src in /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list; do \
+        [ -f "$src" ] && sed -i "s|${DEBIAN_MIRROR}|deb.debian.org|g" "$src" || true; \
+      done; \
+      apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=30 update; \
+    fi
 
 # 安装运行时依赖
 # ⚠️ ca-certificates 必须显式安装（2026-09-27 实测踩坑）：
@@ -40,8 +59,7 @@ RUN sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.li
 # 建成"没有 jq / curl / wget"的残废版，run.sh 第 17 行的 jq 直接 command
 # not found，容器启动即崩溃循环（issue #9）。update-ca-certificates 必须
 # 单独成一条 RUN，它的容错不能波及 apt-get。
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
+RUN apt-get install -y --no-install-recommends \
         bash \
         curl \
         wget \
@@ -56,8 +74,16 @@ RUN apt-get update \
 RUN update-ca-certificates || true
 
 ENV PATH="/usr/local/share/pnpm:/usr/local/bin:/root/.local/share/pnpm/bin:${PATH}"
-RUN npm install -g pnpm \
-    && pnpm config set global-bin-dir /usr/local/bin --global \
+# npm 源：默认 npmjs（全球可用）；构建时 --build-arg BUILD_NPM_REGISTRY=https://registry.npmmirror.com
+# 可切回国内镜像。安装 pnpm / DSH 各自失败时都会回退到官方 npmjs 重试一次。
+# 注意：npm 安装 pnpm 前还需要 npm 自己的配置，用环境变量 NPM_CONFIG_REGISTRY
+# 传进去，避免先把 registry 指到不可达镜像导致 npm 自身都起不来。
+RUN npm install -g pnpm --registry="${BUILD_NPM_REGISTRY}" || { \
+      echo "WARN: npm install pnpm failed from ${BUILD_NPM_REGISTRY}, retrying with npmjs"; \
+      npm install -g pnpm --registry=https://registry.npmjs.org; \
+    }; \
+    npm config set registry "${BUILD_NPM_REGISTRY}" || npm config set registry https://registry.npmjs.org; \
+    pnpm config set global-bin-dir /usr/local/bin --global \
     && pnpm config set registry https://registry.npmmirror.com --global
 
 # 镜像内置 DSH（离线兜底版）。
@@ -66,9 +92,12 @@ RUN npm install -g pnpm \
 # （latest 曾停在 0.1.5-rc.3，而 next 已是 0.1.7-rc.2）。现统一为 @next。
 # 可用构建参数 DSH_CHANNEL 覆盖（build.yaml 可传），保持与 run.sh 一致。
 ARG DSH_CHANNEL=next
-RUN npm install -g "@deepseek-ai/dsh@${DSH_CHANNEL}" \
-    && ln -sf /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js /usr/local/bin/dsh \
-    && rm -f /usr/local/lib/node_modules/.package-lock.json 2>/dev/null
+RUN npm install -g "@deepseek-ai/dsh@${DSH_CHANNEL}" --registry="${BUILD_NPM_REGISTRY}" || { \
+      echo "WARN: npm install dsh failed, retrying with npmjs"; \
+      npm install -g "@deepseek-ai/dsh@${DSH_CHANNEL}" --registry=https://registry.npmjs.org; \
+    }; \
+    ln -sf /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js /usr/local/bin/dsh; \
+    rm -f /usr/local/lib/node_modules/.package-lock.json 2>/dev/null || true
 
 RUN rm -rf /data/dsh/vendor /data/dsh/vendor.tmp /data/dsh/vendor.old \
     && npm cache clean --force 2>/dev/null || true

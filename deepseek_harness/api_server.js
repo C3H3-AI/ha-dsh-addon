@@ -47,6 +47,8 @@ const VENDOR_DIR = process.env.DSH_VENDOR_DIR || '/data/dsh/vendor';
 const VENDOR_TMP = process.env.DSH_VENDOR_TMP || '/data/dsh/vendor.tmp';
 const VENDOR_DSH_BIN = path.join(VENDOR_DIR, 'node_modules/@deepseek-ai/dsh/lib/bin.js');
 const NPM_REGISTRY = process.env.DSH_NPM_REGISTRY || 'https://registry.npmmirror.com';
+// 备用源：npmmirror 在海外/不可达时回退官方 npmjs 重试一次（issue #9 后续反馈）。
+const NPM_FALLBACK_REGISTRY = 'https://registry.npmjs.org';
 
 // 完整性校验与 run.sh 共用同一实现（/vendor_check.js 由 Dockerfile COPY 进来）。
 // 本地开发/测试时回退到仓库内同目录的副本。
@@ -594,26 +596,44 @@ async function runUpdate(channel) {
           });
         return;
       }
-      execFile(
-        'nice',
-        [
-          '-n', '19',
-          'npm',
-          'install', `@deepseek-ai/dsh@${channel}`,
-          '--prefix', VENDOR_TMP,
-          '--registry', NPM_REGISTRY,
-          '--no-audit', '--no-fund',
-        ],
-        { timeout: 20 * 60 * 1000, maxBuffer: 16 * 1024 * 1024 },
-        (err, stdout, stderr) => {
-          if (err) {
-            console.error('[DSH Addon] npm install failed:', stderr.slice(0, 1000));
-            reject(new Error('npm install 失败: ' + (stderr || err.message).slice(0, 300)));
-          } else {
-            resolve();
-          }
+      // 源回退：先试配置的源（默认 npmmirror），失败后换官方 npmjs 重试一次
+      // （issue #9 后续反馈：海外网络访问国内镜像会超时）。
+      const registries = [NPM_REGISTRY];
+      if (NPM_REGISTRY !== NPM_FALLBACK_REGISTRY) registries.push(NPM_FALLBACK_REGISTRY);
+      const tryRegistry = (idx) => {
+        if (idx >= registries.length) {
+          reject(new Error('npm install 失败: 所有源均不可用（' + registries.join(', ') + '）'));
+          return;
         }
-      );
+        const registry = registries[idx];
+        execFile(
+          'nice',
+          [
+            '-n', '19',
+            'npm',
+            'install', `@deepseek-ai/dsh@${channel}`,
+            '--prefix', VENDOR_TMP,
+            '--registry', registry,
+            '--no-audit', '--no-fund',
+          ],
+          { timeout: 20 * 60 * 1000, maxBuffer: 16 * 1024 * 1024 },
+          (err, stdout, stderr) => {
+            if (err) {
+              console.error(`[DSH Addon] npm install from ${registry} failed:`, stderr.slice(0, 500));
+              if (idx + 1 < registries.length) {
+                fs.rmSync(VENDOR_TMP, { recursive: true, force: true });
+                fs.mkdirSync(VENDOR_TMP, { recursive: true });
+                tryRegistry(idx + 1);
+              } else {
+                reject(new Error('npm install 失败: ' + (stderr || err.message).slice(0, 300)));
+              }
+            } else {
+              resolve();
+            }
+          }
+        );
+      };
+      tryRegistry(0);
     });
 
     // 3. 校验 vendor.tmp 里 DSH 存在 + **依赖图完整**
