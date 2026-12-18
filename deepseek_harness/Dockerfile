@@ -1,4 +1,4 @@
-ARG BUILD_VERSION="0.2.46"
+ARG BUILD_VERSION="0.2.47"
 ARG BUILD_ARCH="aarch64"
 ARG BUILD_FROM="node:22-bookworm-slim"
 

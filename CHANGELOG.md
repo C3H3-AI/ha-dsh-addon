@@ -2,6 +2,12 @@
 
 本 addon 的版本变更记录。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.47] - 2026-12-18（含集成 0.2.13）
+
+### 修复
+- **补上仓库根目录 hacs.json**：HACS 要求仓库根有 hacs.json 才能在安装/升级时识别；之前只有 custom_components/deepseek_harness/hacs.json，导致 HACS 升级 v0.2.46 时报 missing the hacs.json file required for installation。内容与集成目录下一致。
+- 版本 0.2.46 → 0.2.47（内容与 0.2.46 相同 + 根 hacs.json）。
+
 ## [0.2.46] - 2026-12-18（含集成 0.2.13）
 
 ### 修复
