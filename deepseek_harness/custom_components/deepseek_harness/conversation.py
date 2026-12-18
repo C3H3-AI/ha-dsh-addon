@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import intent
 
 from .const import DOMAIN
-from .dsh_client import DSHClientError
+from .dsh_client import DSHBusyError, DSHClientError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -65,6 +65,10 @@ class DeepseekConversationAgent(
             text, session_id = await client.chat_session(
                 user_input.text, user_input.conversation_id
             )
+        except DSHBusyError:
+            _LOGGER.info("DSH session chat busy (another request in flight)")
+            text = "DeepSeek Harness 正忙，请稍后再试。"
+            session_id = user_input.conversation_id
         except DSHClientError as err:
             _LOGGER.warning("DSH session chat failed: %s", err)
             text = f"抱歉，DeepSeek Harness 暂时无法响应：{err}"

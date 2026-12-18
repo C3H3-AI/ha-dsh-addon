@@ -36,7 +36,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import DSHStatusCoordinator, DSHUpdateInfoCoordinator
-from .dsh_client import DSHClient, DSHClientError
+from .dsh_client import DSHBusyError, DSHClient, DSHClientError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -182,6 +182,9 @@ def _register_services(hass: HomeAssistant) -> None:
             text, session_id = await client.chat_session(
                 call.data[ATTR_MESSAGE], call.data.get(ATTR_SESSION)
             )
+        except DSHBusyError as err:
+            _LOGGER.info("deepseek_harness.ask busy: %s", err)
+            return {"text": "", "sessionId": None, "error": str(err), "busy": True}
         except DSHClientError as err:
             _LOGGER.warning("deepseek_harness.ask failed: %s", err)
             return {"text": "", "sessionId": None, "error": str(err)}

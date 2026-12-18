@@ -2,6 +2,17 @@
 
 本 addon 的版本变更记录。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.49] - 2026-12-18（含集成 0.2.14）
+
+### 改进（集成 0.2.14）
+- **版本传感器启动竞态**：`DSHUpdateInfoCoordinator` 首次刷新失败（addon 重启后 web 还没就绪、npm view 超时）不再让整个 config entry setup 报错；失败时退回空快照并按 **1 分钟** 短间隔重试，直到 `/api/update/status` 恢复正常，再回到 10 分钟节奏。之前这种情况进度传感器会 unavailable 直到下一个 10 分钟轮询。
+- **DSH 正忙的错误更友好**：桥接在已有请求处理中时返回 429，`chat_session` 现在抛 `DSHBusyError`，Assist 回复改为「DeepSeek Harness 正忙，请稍后再试。」；`deepseek_harness.ask` 服务返回里加 `busy: true` 标记，方便自动化区分忙与其它故障。
+- **新增 `diagnostics.py`**：支持 HA 的「下载诊断」，输出脱敏后的 config entry 数据 + 两个 coordinator 快照（token/secret/password/key 类字段一律打成 `**REDACTED**`）。
+
+### 版本
+- addon 0.2.48 → 0.2.49（本体无变化，带集成 0.2.14）
+- 集成 0.2.13 → 0.2.14
+
 ## [0.2.48] - 2026-12-18（含集成 0.2.13）
 
 ### 修复

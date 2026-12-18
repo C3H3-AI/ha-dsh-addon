@@ -25,6 +25,10 @@ _LOGGER = logging.getLogger(__name__)
 STATUS_UPDATE_INTERVAL = timedelta(seconds=30)
 # npm view is a network call; it does not need a 30 s cadence.
 UPDATE_INFO_UPDATE_INTERVAL = timedelta(minutes=10)
+# Right after an add-on restart the web runtime / npm view is still warming up.
+# Retry the update-info poll shortly instead of waiting a full interval so the
+# version sensor recovers on its own.
+UPDATE_INFO_RETRY_INTERVAL = timedelta(minutes=1)
 
 
 class DSHStatusCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -59,5 +63,31 @@ class DSHUpdateInfoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.client = client
         self.entry = entry
 
+    async def async_config_entry_first_refresh(self) -> None:
+        """First refresh that tolerates a transient failure.
+
+        The base implementation raises ``ConfigEntryNotReady`` on the first
+        refresh error, so a momentary timeout right after the add-on restarts
+        leaves the version sensor unavailable until the next full interval.
+        Here we fall back to an empty snapshot and retry on the short interval
+        when the result is not OK, so setup and entity registration never fail.
+        """
+        try:
+            await super().async_config_entry_first_refresh()
+        except Exception as err:  # noqa: BLE001 - transient add-on warm-up
+            _LOGGER.warning(
+                "DSH update info first refresh failed (will retry shortly): %s",
+                err,
+            )
+            self.data = self.data or {}
+
     async def _async_update_data(self) -> dict[str, Any]:
-        return await self.client.update_status()
+        result = await self.client.update_status()
+        # If the add-on could not answer (warming up, bridge down), poll again
+        # in a minute instead of waiting the full 10-minute interval.
+        self.update_interval = (
+            UPDATE_INFO_UPDATE_INTERVAL
+            if isinstance(result, dict) and result.get("ok") is not False
+            else UPDATE_INFO_RETRY_INTERVAL
+        )
+        return result
