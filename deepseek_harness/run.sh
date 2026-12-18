@@ -87,6 +87,8 @@ VENDOR_DIR="/data/dsh/vendor"
 VENDOR_TMP="/data/dsh/vendor.tmp"
 VENDOR_DSH_BIN="${VENDOR_DIR}/node_modules/@deepseek-ai/dsh/lib/bin.js"
 NPM_REGISTRY="${DSH_NPM_REGISTRY:-https://registry.npmmirror.com}"
+# 备用源：npmmirror 在海外/不可达时回退官方 npmjs 重试一次（issue #9 后续反馈）。
+NPM_FALLBACK_REGISTRY="https://registry.npmjs.org"
 
 # 统一更新通道（单一事实源）。DESIGN.md §9.5 规定「一键更新」默认指向 next（预发布，
 # 含最新 rc），可用环境变量 DSH_CHANNEL 覆盖。
@@ -124,10 +126,23 @@ install_dsh_vendor() {
     local channel="$1"
     rm -rf "${VENDOR_TMP}"
     mkdir -p "${VENDOR_TMP}"
-    if npm install "@deepseek-ai/dsh@${channel}" \
-            --prefix "${VENDOR_TMP}" \
-            --registry "${NPM_REGISTRY}" \
-            --no-audit --no-fund >/dev/null 2>&1 \
+    local registry="${NPM_REGISTRY}" installed=0
+    for attempt in 1 2; do
+        if npm install "@deepseek-ai/dsh@${channel}" \
+                --prefix "${VENDOR_TMP}" \
+                --registry "${registry}" \
+                --no-audit --no-fund >/dev/null 2>&1; then
+            installed=1
+            break
+        fi
+        if [ "${attempt}" = "1" ] && [ "${registry}" != "${NPM_FALLBACK_REGISTRY}" ]; then
+            echo "[DSH Addon] npm install from ${registry} failed, retrying with ${NPM_FALLBACK_REGISTRY}"
+            registry="${NPM_FALLBACK_REGISTRY}"
+            rm -rf "${VENDOR_TMP}"
+            mkdir -p "${VENDOR_TMP}"
+        fi
+    done
+    if [ "${installed}" = "1" ] \
        && [ -f "${VENDOR_TMP}/node_modules/@deepseek-ai/dsh/lib/bin.js" ] \
        && vendor_integrity_ok "${VENDOR_TMP}"; then
         # ⚠️ 必须「先校验、后切换」：旧实现只检查 bin.js 存在就切换，于是
