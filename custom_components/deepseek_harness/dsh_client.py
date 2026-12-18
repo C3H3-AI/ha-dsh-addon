@@ -26,6 +26,10 @@ class DSHClientError(Exception):
     """Raised when communication with the DSH add-on fails."""
 
 
+class DSHBusyError(DSHClientError):
+    """The bridge rejected the request because it is already handling one."""
+
+
 class DSHClient:
     """Thin async client for the DSH add-on bridge API."""
 
@@ -86,6 +90,10 @@ class DSHClient:
                         if resp.status == 401:
                             raise DSHClientError(
                                 "DSH 返回 401：API token 不匹配，请在 addon 与集成配置中填入相同的 api_token"
+                            )
+                        if resp.status == 429:
+                            raise DSHBusyError(
+                                "DSH 正忙（已有请求在处理中），请稍后再试"
                             )
                         raise DSHClientError(
                             f"DSH 返回 {resp.status}: {body[:200]}"
