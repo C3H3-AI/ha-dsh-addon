@@ -134,4 +134,6 @@ curl -H "Authorization: Bearer $TOKEN" http://<addon-host>:3082/api/sessions
 
 - `binary_sensor.dsh_reachable`（DSH 可达）、`binary_sensor.update_in_progress`（更新中），均为 DIAGNOSTIC 分类。
 - `sensor.runtime_status` 的 `available` 现在跟随 `/api/status` 的 body（`online` 键），bridge 活着但 DSH 挂了时不再伪装健康。
+- `sensor.dsh_version` 显示当前 DSH 版本（`/api/update/status` 的 `current`），属性里有 `latest` / `next` / `using_vendor` / `registry_reachable`；每 10 分钟刷新一次。
+- 轮询合并：状态类实体共用一个 30 秒 DataUpdateCoordinator（一次 `/api/status` + 一次 `/api/update/result` 给所有实体用，不再各调一遍）。
 - `entity_privacy.py` 提供 `entity_is_exposed` / `filter_exposed_entities`，与 HA 的 Expose 设置对齐（参考 ha_claw 的 `entity_privacy` 设计）；把设备状态喂给 agent 前应先过这道闸。

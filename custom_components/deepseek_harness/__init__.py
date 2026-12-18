@@ -35,6 +35,7 @@ from .const import (
     DEFAULT_TIMEOUT,
     DOMAIN,
 )
+from .coordinator import DSHStatusCoordinator, DSHUpdateInfoCoordinator
 from .dsh_client import DSHClient, DSHClientError
 
 _LOGGER = logging.getLogger(__name__)
@@ -138,7 +139,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     base_url = f"http://{host}:{port}"
 
     client = DSHClient(base_url, timeout=timeout, api_token=api_token)
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {"client": client}
+    # Shared coordinators: one status/update_result poll per 30s cycle for all
+    # entities, plus a slower (10 min) update-info poll for the version sensor.
+    coordinator = DSHStatusCoordinator(hass, entry, client)
+    update_info_coordinator = DSHUpdateInfoCoordinator(hass, entry, client)
+    await coordinator.async_config_entry_first_refresh()
+    await update_info_coordinator.async_config_entry_first_refresh()
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
+        "client": client,
+        "coordinator": coordinator,
+        "update_info_coordinator": update_info_coordinator,
+    }
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 

@@ -2,6 +2,15 @@
 
 本 addon 的版本变更记录。格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.46] - 2026-12-18（含集成 0.2.13）
+
+### 修复
+- **addon 重启把 HACS 装的集成打回旧版**：un.sh 的启动部署每次 m -rf /config/custom_components/deepseek_harness 再拷镜像内嵌副本——镜像内嵌是 0.2.8，会把 HACS 装的 0.2.11/0.2.12 覆盖掉。现在先比较 const.py 的 VERSION：只有镜像版 >= 已装版（或目标不存在）才部署，已装版更新则跳过并打日志。
+
+### 优化
+- **轮询合并**：sensor.runtime_status 与 inary_sensor.dsh_reachable 原来各自每 30 秒调一次 /api/status（同一请求发两遍）。现改为共用一个 DataUpdateCoordinator（每 30 秒一次 status + 一次 update_result 给所有实体读），新增 DSHStatusCoordinator / DSHUpdateInfoCoordinator（coordinator.py）。
+- **新增 sensor.dsh_version**：显示当前 DSH 版本，属性含 latest / next / using_vendor / registry_reachable；/api/update/status 单独 10 分钟轮询（npm view 不跑 30 秒节奏）。
+- **服务翻译**：	ranslations/en.json / zh-Hans.json 补上 services 段（ask / new_session / list_sessions 及字段），中文界面不再显示英文服务名。
 ## 集成 0.2.12（随 addon 0.2.44 发布，无独立 addon 版本）
 
 ### 修复
