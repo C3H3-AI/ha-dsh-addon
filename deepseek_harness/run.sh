@@ -467,6 +467,99 @@ providers:
 EOCONFIG
 fi
 
+# === DSH03-PATCH v1 ===
+# DSH 0.3 起不再读取 settings.yaml 的 models/providers 段（仅首次导入一次，且这两个
+# section 在 0.3 组合里没有同名条目，会被直接丢弃）。这里检测 0.3 profile，把
+# API_KEY / PROVIDER / MODEL / BASE_URL 写进 profiles/web/cordis.patch.yml
+# 与 .credentials.yaml，让 HA 加载项配置页在 0.3 下继续生效。
+# 老版本 DSH（没有 profiles/web/cordis.patch.yml）自动跳过，行为不变。
+# 幂等：重复启动只更新同一个 provider，保留文件里已有的其他 provider 与模型。
+DSH03_PATCH="${DSH_HOME}/profiles/web/cordis.patch.yml"
+if [ -f "${DSH03_PATCH}" ] && [ -n "${PROVIDER}" ] && [ -n "${MODEL}" ]; then
+    echo "[DSH Addon] DSH 0.3 profile found -> applying addon options to profile patch..."
+    export HA_PROVIDER="${PROVIDER}" HA_MODEL="${MODEL}" HA_API_KEY="${API_KEY}" HA_BASE_URL="${BASE_URL}"
+    node << 'NODEDSH03' || echo "[DSH Addon] WARNING: DSH 0.3 config bridge failed (addon keeps running)"
+const fs = require('fs');
+const path = require('path');
+const HOME = process.env.DSH_HOME || '/data/dsh';
+const patchPath = path.join(HOME, 'profiles', 'web', 'cordis.patch.yml');
+const credPath = path.join(HOME, '.credentials.yaml');
+const provider = (process.env.HA_PROVIDER || '').trim();
+const model = (process.env.HA_MODEL || '').trim();
+const apiKey = (process.env.HA_API_KEY || '').trim();
+const baseUrl = (process.env.HA_BASE_URL || '').trim();
+if (!provider || !model) { console.log('[DSH Addon]   0.3 bridge: provider/model empty - skipped'); process.exit(0); }
+const refName = provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_') + '_API_KEY';
+
+let yaml = null;
+const candidates = [];
+for (const base of [HOME, '/data/dsh']) {
+  candidates.push(path.join(base, 'profiles', 'web', 'node_modules', 'dshmarket', 'node_modules', 'js-yaml'));
+  candidates.push(path.join(base, 'profiles', 'web', 'node_modules', 'js-yaml'));
+}
+candidates.push('js-yaml');
+for (const p of candidates) { try { yaml = require(p); break; } catch (e) {} }
+if (!yaml) { console.log('[DSH Addon]   WARNING: js-yaml unavailable - 0.3 config bridge skipped'); process.exit(0); }
+
+try {
+  const raw = fs.readFileSync(patchPath, 'utf8');
+  const headerMatch = raw.match(/^(?:[ \t]*#[^\n]*\n|[ \t]*\n)*/);
+  const header = headerMatch ? headerMatch[0] : '';
+  let doc = yaml.load(raw);
+  if (!Array.isArray(doc)) doc = [];
+  const findEntry = (id) => doc.find((e) => e && typeof e === 'object' && e.id === id);
+
+  let llm = findEntry('llm-pi-ai');
+  if (!llm) { llm = { id: 'llm-pi-ai', name: '@deepseek-ai/dsh-llm-pi-ai', config: {} }; doc.push(llm); }
+  llm.config = llm.config || {};
+  llm.config.providers = llm.config.providers || {};
+  const prov = llm.config.providers[provider] = llm.config.providers[provider] || {};
+  prov.apiKeyEnv = refName;
+  prov.api = prov.api || 'openai-completions';
+  if (baseUrl) prov.baseURL = baseUrl;
+  prov.models = Array.isArray(prov.models) ? prov.models : [];
+  if (!prov.models.some((m) => m && m.id === model)) {
+    const efforts = model.indexOf('1214') !== -1
+      ? { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' }
+      : { low: 'low', medium: 'medium', high: 'high' };
+    prov.models.push({
+      id: model,
+      name: model,
+      contextWindow: 1000000,
+      maxTokens: 384000,
+      input: ['text', 'image'],
+      reasoningEfforts: efforts,
+    });
+  }
+
+  let dm = findEntry('agent-default-model');
+  if (!dm) { dm = { id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model', config: {} }; doc.push(dm); }
+  dm.config = Object.assign({}, dm.config, { provider: provider, model: model });
+
+  fs.writeFileSync(patchPath + '.bak', raw);
+  fs.writeFileSync(patchPath, header + yaml.dump(doc, { lineWidth: 120, noRefs: true, quotingType: '"' }));
+
+  if (apiKey) {
+    let credRaw = '';
+    let cred = {};
+    try { credRaw = fs.readFileSync(credPath, 'utf8'); cred = yaml.load(credRaw) || {}; } catch (e) { cred = {}; }
+    cred.refs = cred.refs || {};
+    cred.refs[refName] = apiKey;
+    if (credRaw) { try { fs.writeFileSync(credPath + '.bak', credRaw); } catch (e) {} }
+    fs.writeFileSync(credPath, yaml.dump(cred, { lineWidth: 200, noRefs: true }));
+  }
+
+  console.log('[DSH Addon]   0.3 config applied: provider=' + provider + ' model=' + model +
+              ' keyRef=' + refName + ' models=' + prov.models.length);
+} catch (e) {
+  console.log('[DSH Addon]   WARNING: 0.3 config bridge error: ' + e.message);
+}
+NODEDSH03
+else
+    echo "[DSH Addon] DSH 0.3 profile not found (or provider/model empty) - skipping 0.3 config bridge"
+fi
+# === DSH03-PATCH END ===
+
 # ===== A 底座：可选接入 HA 原生 MCP Server（让 DSH 控设备）=====
 # DSH 0.1.0-rc.7 不支持 --patch 命令行参数，改为写入 Home 级 patch 文件
 # 根据 DSH 装配规则，Home 级 patch ($DSH_HOME/cordis.patch.yml) 会自动加载在最后一层
