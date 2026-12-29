@@ -391,14 +391,22 @@ function sleep(ms) {
 }
 
 let sessionRelayInFlight = false;
+// 同一会话同一时间只允许一个中继在跑：异步任务登记在此，避免同会话并发 prompt/page。
+const asyncRelays = new Map();
+
+function pruneAsyncResults() {
+  const cutoff = Date.now() - ASYNC_RESULT_TTL_MS;
+  for (const [key, val] of asyncResults) {
+    if (val.updatedAt < cutoff) asyncResults.delete(key);
+  }
+  while (asyncResults.size > ASYNC_RESULT_MAX) {
+    const oldest = asyncResults.keys().next().value;
+    asyncResults.delete(oldest);
+  }
+}
 
 async function handleSession(req, res) {
-  // 单飞锁：同一时间只允许 1 个会话中继
-  if (sessionRelayInFlight) {
-    sendJson(res, 429, { text: 'DSH 正在处理上一条会话请求，请稍后再试', sessionId: null });
-    return;
-  }
-  sessionRelayInFlight = true;
+  let acquiredSyncLock = false;
   try {
     const raw = await readBody(req);
     const body = raw ? JSON.parse(raw) : {};
@@ -408,10 +416,16 @@ async function handleSession(req, res) {
       return;
     }
     const sessionId = await resolveSession(body.session);
-    if (body.async === true) {
+    const isAsync = body.async === true;
+    if (isAsync) {
       // 异步：立刻返回，后台跑。不占同步单飞锁，避免长任务把面板/微信全堵死。
+      // 但同一会话必须仍然串行：该会话已有中继在跑时拒绝，防止同会话并发 prompt/page。
+      if (sessionRelayInFlight || asyncRelays.has(sessionId)) {
+        sendJson(res, 429, { text: 'DSH 正在处理上一条会话请求，请稍后再试', sessionId });
+        return;
+      }
       asyncResults.set(sessionId, { status: 'pending', text: '', error: null, updatedAt: Date.now() });
-      relaySession(message, sessionId, ASYNC_TIMEOUT_MS)
+      const job = relaySession(message, sessionId, ASYNC_TIMEOUT_MS)
         .then((text) => {
           asyncResults.set(sessionId, { status: 'done', text, error: null, updatedAt: Date.now() });
         })
@@ -419,24 +433,29 @@ async function handleSession(req, res) {
           asyncResults.set(sessionId, { status: 'error', text: '', error: e.message, updatedAt: Date.now() });
         })
         .finally(() => {
-          const cutoff = Date.now() - ASYNC_RESULT_TTL_MS;
-          for (const [key, val] of asyncResults) {
-            if (val.updatedAt < cutoff) asyncResults.delete(key);
-          }
-          while (asyncResults.size > ASYNC_RESULT_MAX) {
-            const oldest = asyncResults.keys().next().value;
-            asyncResults.delete(oldest);
-          }
+          asyncRelays.delete(sessionId);
+          pruneAsyncResults();
         });
+      asyncRelays.set(sessionId, job);
       sendJson(res, 202, { accepted: true, async: true, sessionId });
       return;
     }
+    if (sessionRelayInFlight) {
+      sendJson(res, 429, { text: 'DSH 正在处理上一条会话请求，请稍后再试', sessionId: null });
+      return;
+    }
+    if (asyncRelays.has(sessionId)) {
+      sendJson(res, 429, { text: 'DSH 正在处理上一条会话请求，请稍后再试', sessionId });
+      return;
+    }
+    sessionRelayInFlight = true;
+    acquiredSyncLock = true;
     const text = await relaySession(message, sessionId);
     sendJson(res, 200, { text, sessionId });
   } catch (e) {
     sendJson(res, 502, { text: 'DSH 会话调用失败: ' + e.message, sessionId: null });
   } finally {
-    sessionRelayInFlight = false;
+    if (acquiredSyncLock) sessionRelayInFlight = false;
   }
 }
 

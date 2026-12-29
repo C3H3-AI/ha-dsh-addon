@@ -123,8 +123,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     port = entry.data[CONF_PORT]
 
     # 自动检测真实 addon hostname（解决不同仓库前缀的 slug 问题）
-    # ⚠️ Supervisor API 的 SUPERVISOR_TOKEN 用法在 HA 2026.12 起被弃用
-    # （2027.6 起失效），因此只在 host 仍是默认值时才探测；已显式配置就不调。
+    # 只在 host 仍是默认值时才探测；用户已显式配置 host 就不再调 Supervisor 探测。
     detected = await _detect_addon_host(hass) if host == DEFAULT_HOST else None
     if detected and detected != host:
         _LOGGER.warning(

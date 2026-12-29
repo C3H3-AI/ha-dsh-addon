@@ -22,35 +22,14 @@ from .dsh_client import DSHBusyError, DSHClientError
 
 _LOGGER = logging.getLogger(__name__)
 
-# 后台任务（只对微信等 IM 通道生效）：命中这些词就立刻回执、转异步。
-# 短任务（查天气/设备/一句话联网）不命中，仍走原来的同步路径。
+# 后台任务（只对微信通道生效）：仅显式前缀（「后台」「异步」「慢慢来」「不着急」）
+# 才转异步，避免日常短句（总结/分析/对比…）被误判为长任务而变慢。
+# 短任务不命中，仍走原来的同步路径。
 _ASYNC_PREFIXES = ("后台", "异步", "慢慢来", "不着急")
-_ASYNC_HINTS = (
-    "调研",
-    "研究",
-    "对比",
-    "比较",
-    "整理",
-    "汇总",
-    "总结",
-    "报告",
-    "方案",
-    "计划",
-    "部署",
-    "重构",
-    "批量",
-    "分析",
-    "深度",
-    "详细说明",
-    "写一份",
-    "写个",
-    "帮我写",
-    "跑一下",
-    "执行一下",
-    "评测",
-)
 _ASYNC_MAX_WAIT = 15 * 60
 _ASYNC_POLL_INTERVAL = 5
+# session_result 连续返回 unknown 的容忍次数：超过即认为查询失败，不再误报「任务没结束」
+_ASYNC_MAX_UNKNOWN = 6
 
 
 def _wechat_target(conversation_id: str) -> str | None:
@@ -64,13 +43,11 @@ def _wechat_target(conversation_id: str) -> str | None:
 
 
 def _looks_like_long_task(text: str) -> bool:
-    """保守判断：宁可少转异步，也不要让快问答变慢。"""
+    """保守判断：只认显式前缀，宁可少转异步，也不要让快问答变慢。"""
     body = (text or "").strip()
     if not body:
         return False
-    if body.startswith(_ASYNC_PREFIXES):
-        return True
-    return any(hint in body for hint in _ASYNC_HINTS)
+    return body.startswith(_ASYNC_PREFIXES)
 
 
 async def async_setup_entry(
@@ -238,10 +215,22 @@ class DeepseekConversationAgent(
     ) -> None:
         """轮询 DSH 后台任务结果，跑完主动推到微信。"""
         deadline = time.monotonic() + _ASYNC_MAX_WAIT
+        unknown = 0
         while time.monotonic() < deadline:
             await asyncio.sleep(_ASYNC_POLL_INTERVAL)
-            state = await client.session_result(session_id)
-            status = state.get("status")
+            try:
+                state = await client.session_result(session_id)
+            except Exception as err:  # noqa: BLE001 - 单次查询失败要记录并重试，不能打断任务
+                _LOGGER.warning("后台任务结果查询异常: %s", err)
+                unknown += 1
+                if unknown >= _ASYNC_MAX_UNKNOWN:
+                    await self._push_wechat(
+                        wechat_user,
+                        "后台任务的查询结果失败，暂时拿不到结果；可以稍后在 DSH 面板查看。",
+                    )
+                    return
+                continue
+            status = state.get("status") if isinstance(state, dict) else None
             if status == "done":
                 result = (state.get("text") or "").strip()
                 await self._push_wechat(
@@ -254,6 +243,18 @@ class DeepseekConversationAgent(
                     f"后台任务失败：{state.get('error') or '未知错误'}",
                 )
                 return
+            if status == "unknown":
+                # 网络抖动 / DSH 重启 / 结果过期（404）等：计数，超过阈值告知查询失败，
+                # 不把「查不到」误报成「任务没结束」。
+                unknown += 1
+                if unknown >= _ASYNC_MAX_UNKNOWN:
+                    await self._push_wechat(
+                        wechat_user,
+                        "后台任务的查询结果失败，暂时拿不到结果；可以稍后在 DSH 面板查看。",
+                    )
+                    return
+                continue
+            unknown = 0
         await self._push_wechat(
             wechat_user,
             "后台任务超过 15 分钟还没结束，我先不打扰了；要看进度可以去 DSH 面板。",
