@@ -494,12 +494,15 @@ const refName = provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_') + '_API_KEY';
 let yaml = null;
 const candidates = [];
 for (const base of [HOME, '/data/dsh']) {
-  candidates.push(path.join(base, 'profiles', 'web', 'node_modules', 'dshmarket', 'node_modules', 'js-yaml'));
   candidates.push(path.join(base, 'profiles', 'web', 'node_modules', 'js-yaml'));
+  candidates.push(path.join(base, 'profiles', 'web', 'node_modules', 'dshmarket', 'node_modules', 'js-yaml'));
 }
 candidates.push('js-yaml');
 for (const p of candidates) { try { yaml = require(p); break; } catch (e) {} }
-if (!yaml) { console.log('[DSH Addon]   WARNING: js-yaml unavailable - 0.3 config bridge skipped'); process.exit(0); }
+if (!yaml) {
+  console.error('[DSH Addon]   WARNING: js-yaml not found in profile node_modules - 0.3 config bridge skipped. Checked: ' + candidates.join(', '));
+  process.exit(0);
+}
 
 try {
   const raw = fs.readFileSync(patchPath, 'utf8');
@@ -514,23 +517,14 @@ try {
   llm.config = llm.config || {};
   llm.config.providers = llm.config.providers || {};
   const prov = llm.config.providers[provider] = llm.config.providers[provider] || {};
+  // apiKeyEnv 指向 .credentials.yaml 的 refs；run.sh 启动前已把 refs 注入进程环境变量
+  // （见上方「从 DSH 凭据库注入环境变量」），DSH 0.3 的 llm-pi-ai 通过 apiKeyEnv 读取。
   prov.apiKeyEnv = refName;
   prov.api = prov.api || 'openai-completions';
   if (baseUrl) prov.baseURL = baseUrl;
-  prov.models = Array.isArray(prov.models) ? prov.models : [];
-  if (!prov.models.some((m) => m && m.id === model)) {
-    const efforts = model.indexOf('1214') !== -1
-      ? { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' }
-      : { low: 'low', medium: 'medium', high: 'high' };
-    prov.models.push({
-      id: model,
-      name: model,
-      contextWindow: 1000000,
-      maxTokens: 384000,
-      input: ['text', 'image'],
-      reasoningEfforts: efforts,
-    });
-  }
+  // 只保留当前配置的模型，避免换模型后旧条目越积越多；未配置能力字段，留给 DSH 默认值，
+  // 不再硬编码 contextWindow/maxTokens/input/reasoningEfforts（无法确认模型能力）。
+  prov.models = [{ id: model, name: model }];
 
   let dm = findEntry('agent-default-model');
   if (!dm) { dm = { id: 'agent-default-model', name: '@deepseek-ai/dsh-agent-default-model', config: {} }; doc.push(dm); }
@@ -556,7 +550,11 @@ try {
 }
 NODEDSH03
 else
-    echo "[DSH Addon] DSH 0.3 profile not found (or provider/model empty) - skipping 0.3 config bridge"
+    if [ ! -f "${DSH03_PATCH}" ]; then
+        echo "[DSH Addon] DSH 0.3 profile not found at ${DSH03_PATCH} - skipping 0.3 config bridge"
+    else
+        echo "[DSH Addon] WARNING: provider or model empty in addon options - 0.3 config bridge skipped"
+    fi
 fi
 # === DSH03-PATCH END ===
 
