@@ -123,8 +123,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     port = entry.data[CONF_PORT]
 
     # 自动检测真实 addon hostname（解决不同仓库前缀的 slug 问题）
-    # 仅在配置的 host 是默认值或检测到不一致时自动修正
-    detected = await _detect_addon_host(hass)
+    # 只在 host 仍是默认值时才探测；用户已显式配置 host 就不再调 Supervisor 探测。
+    detected = await _detect_addon_host(hass) if host == DEFAULT_HOST else None
     if detected and detected != host:
         _LOGGER.warning(
             "DSH addon hostname auto-detected as '%s' but configured as '%s'. "

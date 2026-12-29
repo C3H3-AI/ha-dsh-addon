@@ -41,6 +41,13 @@ const DSH_WEB_PORT = parseInt(process.env.DSH_WEB_PORT || '3081', 10);
 // 共享密钥鉴权：由 run.sh 从 addon 配置 (api_token) 注入。
 // 未配置时对写操作 fail-closed（401），防止容器网络内未授权调用触发 DSH 代码执行。
 const API_TOKEN = process.env.DSH_API_TOKEN || '';
+// 异步长任务：POST /api/session {async:true} 立即返回 accepted，
+// 真正的中继在后台跑（默认 15 分钟），结果留在内存里，
+// 由 GET /api/session/result?sessionId=... 拉取。同步路径仍是 120s，不变。
+const ASYNC_TIMEOUT_MS = parseInt(process.env.DSH_ASYNC_TIMEOUT_MS || '900000', 10);
+const ASYNC_RESULT_TTL_MS = 2 * 60 * 60 * 1000;
+const ASYNC_RESULT_MAX = 100;
+const asyncResults = new Map();
 // 一键更新相关。路径可用环境变量覆盖，便于契约测试指向临时目录
 // （生产环境不设这些变量，走 /data 下的固定路径）。
 const VENDOR_DIR = process.env.DSH_VENDOR_DIR || '/data/dsh/vendor';
@@ -384,14 +391,22 @@ function sleep(ms) {
 }
 
 let sessionRelayInFlight = false;
+// 同一会话同一时间只允许一个中继在跑：异步任务登记在此，避免同会话并发 prompt/page。
+const asyncRelays = new Map();
+
+function pruneAsyncResults() {
+  const cutoff = Date.now() - ASYNC_RESULT_TTL_MS;
+  for (const [key, val] of asyncResults) {
+    if (val.updatedAt < cutoff) asyncResults.delete(key);
+  }
+  while (asyncResults.size > ASYNC_RESULT_MAX) {
+    const oldest = asyncResults.keys().next().value;
+    asyncResults.delete(oldest);
+  }
+}
 
 async function handleSession(req, res) {
-  // 单飞锁：同一时间只允许 1 个会话中继
-  if (sessionRelayInFlight) {
-    sendJson(res, 429, { text: 'DSH 正在处理上一条会话请求，请稍后再试', sessionId: null });
-    return;
-  }
-  sessionRelayInFlight = true;
+  let acquiredSyncLock = false;
   try {
     const raw = await readBody(req);
     const body = raw ? JSON.parse(raw) : {};
@@ -401,12 +416,46 @@ async function handleSession(req, res) {
       return;
     }
     const sessionId = await resolveSession(body.session);
+    const isAsync = body.async === true;
+    if (isAsync) {
+      // 异步：立刻返回，后台跑。不占同步单飞锁，避免长任务把面板/微信全堵死。
+      // 但同一会话必须仍然串行：该会话已有中继在跑时拒绝，防止同会话并发 prompt/page。
+      if (sessionRelayInFlight || asyncRelays.has(sessionId)) {
+        sendJson(res, 429, { text: 'DSH 正在处理上一条会话请求，请稍后再试', sessionId });
+        return;
+      }
+      asyncResults.set(sessionId, { status: 'pending', text: '', error: null, updatedAt: Date.now() });
+      const job = relaySession(message, sessionId, ASYNC_TIMEOUT_MS)
+        .then((text) => {
+          asyncResults.set(sessionId, { status: 'done', text, error: null, updatedAt: Date.now() });
+        })
+        .catch((e) => {
+          asyncResults.set(sessionId, { status: 'error', text: '', error: e.message, updatedAt: Date.now() });
+        })
+        .finally(() => {
+          asyncRelays.delete(sessionId);
+          pruneAsyncResults();
+        });
+      asyncRelays.set(sessionId, job);
+      sendJson(res, 202, { accepted: true, async: true, sessionId });
+      return;
+    }
+    if (sessionRelayInFlight) {
+      sendJson(res, 429, { text: 'DSH 正在处理上一条会话请求，请稍后再试', sessionId: null });
+      return;
+    }
+    if (asyncRelays.has(sessionId)) {
+      sendJson(res, 429, { text: 'DSH 正在处理上一条会话请求，请稍后再试', sessionId });
+      return;
+    }
+    sessionRelayInFlight = true;
+    acquiredSyncLock = true;
     const text = await relaySession(message, sessionId);
     sendJson(res, 200, { text, sessionId });
   } catch (e) {
     sendJson(res, 502, { text: 'DSH 会话调用失败: ' + e.message, sessionId: null });
   } finally {
-    sessionRelayInFlight = false;
+    if (acquiredSyncLock) sessionRelayInFlight = false;
   }
 }
 
@@ -705,6 +754,25 @@ async function handleSessions(req, res) {
   }
 }
 
+function handleSessionResult(req, res) {
+  let sessionId = '';
+  try {
+    sessionId = new URL(req.url, 'http://localhost').searchParams.get('sessionId') || '';
+  } catch (e) {
+    sessionId = '';
+  }
+  if (!sessionId) {
+    sendJson(res, 400, { error: '缺少 sessionId' });
+    return;
+  }
+  const item = asyncResults.get(sessionId);
+  if (!item) {
+    sendJson(res, 404, { status: 'unknown', sessionId });
+    return;
+  }
+  sendJson(res, 200, item);
+}
+
 const server = http.createServer((req, res) => {
   // 只读端点免鉴权：状态查询、更新状态、更新结果
   if (req.method === 'GET' && req.url === '/api/status') return handleStatus(req, res);
@@ -722,6 +790,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url === '/api/session') return handleSession(req, res);
   if (req.method === 'POST' && req.url === '/api/restart') return handleRestart(req, res);
   if (req.method === 'GET' && req.url === '/api/sessions') return handleSessions(req, res);
+  if (req.method === 'GET' && req.url.startsWith('/api/session/result')) return handleSessionResult(req, res);
   sendJson(res, 404, { error: 'not found' });
 });
 

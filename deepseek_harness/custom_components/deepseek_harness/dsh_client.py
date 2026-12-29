@@ -105,6 +105,58 @@ class DSHClient:
         except aiohttp.ClientError as err:
             raise DSHClientError(f"无法连接 DSH：{err}") from err
 
+    async def chat_session_async(
+        self,
+        message: str,
+        session_id: str | None = None,
+    ) -> tuple[str | None, str | None]:
+        """提交一条消息到 DSH 会话，不等回复，返回 (sessionId, None)。
+
+        桥接侧会立刻回 202，真正的中继在后台跑（默认 15 分钟），
+        结果用 :meth:`session_result` 轮询。sync 路径的 120s 不变。
+        """
+        session = await self._get_session()
+        payload: dict[str, Any] = {"message": message, "async": True}
+        if session_id:
+            payload["session"] = session_id
+        try:
+            async with asyncio.timeout(30):
+                async with session.post(
+                    f"{self._base_url}/api/session",
+                    json=payload,
+                    headers=self._headers(),
+                ) as resp:
+                    if resp.status != 202:
+                        body = await resp.text()
+                        if resp.status == 401:
+                            raise DSHClientError("DSH 返回 401：API token 不匹配")
+                        raise DSHClientError(f"DSH 异步提交返回 {resp.status}: {body[:200]}")
+                    data = await resp.json()
+                    return data.get("sessionId"), None
+        except asyncio.TimeoutError as err:
+            raise DSHClientError("DSH 异步提交超时") from err
+        except aiohttp.ClientError as err:
+            raise DSHClientError(f"无法连接 DSH：{err}") from err
+
+    async def session_result(self, session_id: str) -> dict[str, Any]:
+        """查询异步任务结果：{status: pending|done|error|unknown, text, error}。"""
+        session = await self._get_session()
+        try:
+            async with asyncio.timeout(15):
+                async with session.get(
+                    f"{self._base_url}/api/session/result",
+                    params={"sessionId": session_id},
+                    headers=self._headers(),
+                ) as resp:
+                    if resp.status == 404:
+                        return {"status": "unknown"}
+                    if resp.status != 200:
+                        return {"status": "unknown", "error": f"HTTP {resp.status}"}
+                    data = await resp.json()
+                    return data if isinstance(data, dict) else {"status": "unknown"}
+        except (asyncio.TimeoutError, aiohttp.ClientError) as err:
+            return {"status": "unknown", "error": str(err)}
+
     async def status(self) -> dict[str, Any]:
         """Return runtime status dict; always includes ``online`` and ``reachable``.
 
